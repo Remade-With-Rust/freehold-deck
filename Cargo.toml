@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
+# Vendored third-party crates (see vendor/*/PATCHED.md): built as patches, not workspace members.
+exclude = ["vendor"]
 default-members = ["crates/*", "apps/deckcraft", "apps/deckcraft-cli"]
 
 [workspace.package]
@@ -98,6 +100,9 @@ codegen-units = 16
 debug = 0
 
 [patch.crates-io]
+# vello_cpu 0.2.0 with the multithreaded flush blocking instead of busy-waiting; see
+# vendor/vello_cpu/PATCHED.md. Remove once a vello_cpu release fixes it.
+vello_cpu = { path = "vendor/vello_cpu" }
 # Remade With Rust: serde_json fork with byte-identical output, for the whole dependency graph.
 serde_json = { git = "https://github.com/Remade-With-Rust/rusty_json_turbo", rev = "fedea2aa8025f4d7fd4eb02ea6041fbbee4d4d34" }
 krilla = { git = "https://github.com/storytold/craft-libs", rev = "c3487320b2d1de657b860b3c8abb44e1f2b32bd8", version = "=0.8.2" }
