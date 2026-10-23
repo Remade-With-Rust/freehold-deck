@@ -15,7 +15,7 @@ use deckcraft_model::{Geom, InkStroke, MediaClip, Presentation, Section, Shape, 
 
 fn png(rgb: [u8; 3]) -> Vec<u8> {
     let mut out = Cursor::new(vec![]);
-    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 4, image::Rgb(rgb))).write_to(&mut out, image::ImageFormat::Png).expect("png");
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 4, image::Rgb(rgb))), &mut out).expect("png");
     out.into_inner()
 }
 

@@ -2661,7 +2661,7 @@ fn artistic_effects_apply_change_remove_and_round_trip() {
         *p = if x < 20 { image::Rgba([200, 30, 30, 255]) } else { image::Rgba([20, 20, 220, if y < 5 { 0 } else { 255 }]) };
     }
     let mut png = Vec::new();
-    image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgba8(img), &mut std::io::Cursor::new(&mut png)).unwrap();
     let mut s = Session::with_new();
     s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
     s.execute("insert.picture", &json!({"name": "a.png", "data": cmd::base64_encode(&png)})).unwrap();
@@ -2678,14 +2678,14 @@ fn artistic_effects_apply_change_remove_and_round_trip() {
         assert_eq!(f.artistic.as_ref().map(|a| (a.effect.as_str(), a.original)), Some((*e, original)));
         assert_ne!(f.media, original);
         let data = s.doc().unwrap().doc.media(f.media).unwrap().data.clone();
-        let out = image::load_from_memory(&data).unwrap().to_rgba8();
+        let out = deckcraft_picture::load(&data).unwrap().to_rgba8();
         assert_eq!(out.dimensions(), (40, 30));
         assert_eq!(out.get_pixel(30, 1)[3], 0, "{e}");
     }
     // A pencil sketch is grey.
     s.execute("picture.artisticEffect", &json!({"effect": "artisticPencilGrayscale"})).unwrap();
     let data = s.doc().unwrap().doc.media(fill(&s).media).unwrap().data.clone();
-    let out = image::load_from_memory(&data).unwrap().to_rgba8();
+    let out = deckcraft_picture::load(&data).unwrap().to_rgba8();
     assert!(out.pixels().all(|p| p[0] == p[1] && p[1] == p[2]));
     // Saved and reopened, the effect and the original are both there.
     let bytes = cmd::file::save_bytes(&s.doc().unwrap().doc, "pptx").unwrap();
@@ -2806,7 +2806,7 @@ fn a_png_export_can_leave_the_background_transparent() {
     s.execute("design.background", &json!({"color": "#0000C8"})).unwrap();
     let dir = std::env::temp_dir().join(format!("deckcraft-transparent-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let read = |path: &std::path::Path| image::load_from_memory(&std::fs::read(path).unwrap()).unwrap().to_rgba8();
+    let read = |path: &std::path::Path| deckcraft_picture::load(&std::fs::read(path).unwrap()).unwrap().to_rgba8();
     let opaque = dir.join("opaque.png");
     s.execute("file.export", &json!({"path": opaque.to_str().unwrap(), "scale": 1})).unwrap();
     assert_eq!(read(&opaque).get_pixel(5, 5).0, [0, 0, 200, 255], "the background draws by default");
@@ -3435,7 +3435,7 @@ fn shape_picture_fill_options_tile_offset_and_round_trip() {
     let mut img = image::RgbaImage::new(4, 4);
     img.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
     let mut png = Vec::new();
-    image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgba8(img), &mut std::io::Cursor::new(&mut png)).unwrap();
     let mut s = Session::with_new();
     s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
     s.execute("shape.insert", &json!({"preset": "rect", "rect": [100, 100, 200, 100]})).unwrap();

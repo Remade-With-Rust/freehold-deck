@@ -1,8 +1,10 @@
 //! Audio decoding to interleaved f32 PCM.
 //!
-//! Opus (Ogg, WebM / Matroska) uses our own decoder; everything else — MP3, AAC (M4A / MP4 / MOV /
-//! ADTS), ALAC, FLAC, WAV, AIFF, CAF, Vorbis, PCM in MP4 / Matroska — goes through symphonia
-//! (MPL-2.0, used unmodified), with gapless trimming on.
+//! Opus (Ogg, WebM / Matroska) uses our own decoder. MP3, AAC (ADTS, M4A / MP4 / MOV, Matroska),
+//! FLAC, PCM WAV and IMA ADPCM WAV use the Remade With Rust decoders (`house`). Everything else —
+//! Vorbis, ALAC, AIFF, CAF, MP1/MP2, MS ADPCM and other WAV codecs, PCM in MP4 / Matroska — and any
+//! file a house decoder fails on goes through symphonia (MPL-2.0, used unmodified), with gapless
+//! trimming on.
 
 use std::io::Cursor;
 
@@ -75,10 +77,23 @@ pub fn decode(bytes: &Bytes) -> Result<Pcm> {
         },
         Container::Matroska => match decode_mkv_opus(bytes) {
             Some(r) => r,
-            None => contained(|| decode_symphonia(bytes, "mkv")),
+            None => house_or_symphonia(bytes, "mkv"),
         },
         Container::Mp4 if !crate::mp4guard::tables_fit(bytes) => Err(MediaError::Corrupt("the MP4's sample tables do not fit the file".into())),
-        c => contained(|| decode_symphonia(bytes, c.name())),
+        c => house_or_symphonia(bytes, c.name()),
+    }
+}
+
+/// The Remade With Rust decoders for the formats they cover; symphonia for the rest, and for a
+/// file they fail on.
+fn house_or_symphonia(bytes: &Bytes, ext: &str) -> Result<Pcm> {
+    match crate::house::decode(bytes) {
+        Some(Ok(pcm)) => Ok(pcm),
+        Some(Err(e)) => {
+            log::debug!("house audio decoder: {e}; trying symphonia");
+            contained(|| decode_symphonia(bytes, ext))
+        }
+        None => contained(|| decode_symphonia(bytes, ext)),
     }
 }
 
@@ -245,8 +260,12 @@ fn decode_symphonia(bytes: &Bytes, ext: &str) -> Result<Pcm> {
     Ok(Pcm { rate, channels: channels.max(1), samples: out })
 }
 
-/// Sample rate, channels and frame count from symphonia's container probe (no decoding).
-pub(crate) fn probe_symphonia(bytes: &Bytes, ext: &str) -> Option<(String, u32, u16, Option<u64>)> {
+/// Codec, sample rate, channels and frame count from the container's header (no decoding): read
+/// by the house readers for the formats they decode, by symphonia's probe for the rest.
+pub(crate) fn probe_header(bytes: &Bytes, ext: &str) -> Option<(String, u32, u16, Option<u64>)> {
+    if let Some(info) = crate::house::probe(bytes) {
+        return Some(info);
+    }
     let mss = MediaSourceStream::new(Box::new(Cursor::new(Shared(bytes.clone()))), MediaSourceStreamOptions::default());
     let mut hint = Hint::new();
     if ext != "unknown" {

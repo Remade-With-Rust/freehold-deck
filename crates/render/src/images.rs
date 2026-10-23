@@ -163,13 +163,12 @@ fn fits(w: u32, h: u32, max: u64) -> bool {
 /// Decode a raster picture to RGBA, refusing (before decoding, by its header, and again before
 /// the RGBA conversion) any whose RGBA would exceed `max` bytes.
 fn decode_raster(bytes: &[u8], max: u64) -> Option<image::RgbaImage> {
-    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
-    if let Ok((w, h)) = reader.into_dimensions()
+    if let Some((w, h)) = deckcraft_picture::dimensions(bytes)
         && !fits(w, h, max)
     {
         return None;
     }
-    let img = image::load_from_memory(bytes).ok()?;
+    let img = deckcraft_picture::load(bytes).ok()?;
     if !fits(img.width(), img.height(), max) {
         return None;
     }
@@ -183,7 +182,7 @@ pub fn natural_size(bytes: &[u8]) -> Option<(f64, f64)> {
     if crate::metafile::is_metafile(bytes) {
         return None;
     }
-    let (w, h) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    let (w, h) = deckcraft_picture::dimensions(bytes)?;
     if w == 0 || h == 0 {
         return None;
     }
@@ -384,9 +383,7 @@ fn pixmap(img: &image::RgbaImage) -> Option<Arc<Pixmap>> {
 
 /// Decode every frame of an animated GIF (`None` for a still or broken one).
 fn decode_anim(bytes: &[u8], adj: &PictureAdjust) -> Option<Anim> {
-    use image::{AnimationDecoder, ImageDecoder};
-    let mut dec = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
-    dec.set_limits(image::Limits::default()).ok()?;
+    let dec = deckcraft_picture::GifFrames::new(bytes).ok()?;
     let (w, h) = dec.dimensions();
     if w == 0 || h == 0 || (w as u64) * (h as u64) > GIF_MAX_CANVAS {
         return None;
@@ -395,17 +392,16 @@ fn decode_anim(bytes: &[u8], adj: &PictureAdjust) -> Option<Anim> {
     let (nw, nh) = (((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1));
     let size = nw as usize * nh as usize * 4;
     let (mut frames, mut ends, mut t) = (Vec::new(), Vec::new(), 0.0);
-    for f in dec.into_frames() {
+    for f in dec {
         let Ok(f) = f else { break };
         if frames.len() >= GIF_MAX_FRAMES || (frames.len() + 1) * size > GIF_BUDGET {
             log::info!("animated GIF: keeping its first {} frames", frames.len());
             break;
         }
-        let (n, d) = f.delay().numer_denom_ms();
-        let ms = if d == 0 { 0.0 } else { n as f64 / d as f64 };
+        let ms = f64::from(f.delay_ms);
         // Like browsers: frames of 10 ms or less show for 100 ms.
         t += if ms <= 10.0 { 0.1 } else { ms / 1000.0 };
-        let mut img = f.into_buffer();
+        let mut img = f.image;
         if img.dimensions() != (nw, nh) {
             img = image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle);
         }
@@ -520,9 +516,7 @@ mod tests {
 
     fn grey_png(w: u32, h: u32) -> Vec<u8> {
         let img = image::GrayImage::from_pixel(w, h, image::Luma([90]));
-        let mut out = std::io::Cursor::new(Vec::new());
-        img.write_to(&mut out, image::ImageFormat::Png).expect("encode");
-        out.into_inner()
+        deckcraft_picture::encode_png(&image::DynamicImage::ImageLuma8(img)).expect("encode")
     }
 
     #[test]
@@ -651,13 +645,15 @@ mod tests {
 
     #[test]
     fn a_gif_of_many_tiny_frames_keeps_only_the_frame_cap() {
-        use image::{Delay, Frame, Rgba, RgbaImage};
-        let frames = (0..GIF_MAX_FRAMES + 200).map(|i| {
-            let c = if i % 2 == 0 { [255, 0, 0, 255] } else { [0, 0, 255, 255] };
-            Frame::from_parts(RgbaImage::from_pixel(1, 1, Rgba(c)), 0, 0, Delay::from_numer_denom_ms(20, 1))
-        });
+        use image::{Rgba, RgbaImage};
         let mut out = Vec::new();
-        image::codecs::gif::GifEncoder::new(&mut out).encode_frames(frames).expect("gif");
+        {
+            let mut gif = deckcraft_picture::GifWriter::new(&mut out, 1);
+            for i in 0..GIF_MAX_FRAMES + 200 {
+                let c = if i % 2 == 0 { [255, 0, 0, 255] } else { [0, 0, 255, 255] };
+                gif.add_frame(&RgbaImage::from_pixel(1, 1, Rgba(c)), 20).expect("gif");
+            }
+        }
         let a = decode_anim(&out, &PictureAdjust::default()).expect("animated");
         assert_eq!(a.frames.len(), GIF_MAX_FRAMES);
         assert_eq!(a.ends.len(), GIF_MAX_FRAMES);

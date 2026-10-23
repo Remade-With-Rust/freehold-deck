@@ -32,7 +32,8 @@ pub const MAX_SECONDS: f64 = 600.0;
 pub const MAX_FRAMES: usize = 500;
 /// Cap on frames × width × height (≈ 96 Full HD frames or 480 frames at 960×540).
 pub const MAX_TOTAL_PIXELS: u64 = 200_000_000;
-/// NeuQuant sampling: 1 is slowest and best, 30 fastest; 10 is the usual balance.
+/// NeuQuant sampling: 1 is slowest and best, 30 fastest; 10 is the usual balance. rusty_gif uses
+/// it only for frames of more than 65,536 colours; fewer go to its exact or k-means palettes.
 const QUANTIZER_SPEED: i32 = 10;
 
 /// What to export.
@@ -200,8 +201,6 @@ fn on_white(img: &deckcraft_render::Image, w: u32, h: u32) -> Vec<u8> {
 
 /// Render and encode the GIF.
 pub fn encode(doc: &Presentation, opts: &GifOptions) -> Result<GifOutput> {
-    use image::codecs::gif::{GifEncoder, Repeat};
-
     let frames = opts.frames(doc)?;
     let delay_cs = opts.delay_cs()?;
     let (w, h) = frame_size(doc, opts.width);
@@ -211,20 +210,19 @@ pub fn encode(doc: &Presentation, opts: &GifOptions) -> Result<GifOutput> {
     }
     let scale = f64::from(w) / doc.slide_size.width;
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
-    let enc_err = |e: image::ImageError| EngineError::Other(format!("GIF encoding failed: {e}"));
+    let enc_err = |e: String| EngineError::Other(format!("GIF encoding failed: {e}"));
     let mut bytes = Vec::new();
     {
-        let mut enc = GifEncoder::new_with_speed(&mut bytes, QUANTIZER_SPEED);
+        let mut enc = deckcraft_picture::GifWriter::new(&mut bytes, QUANTIZER_SPEED);
         // No repeat block at all means "play once"; a repeat count of 0 means "forever".
         if opts.loop_forever {
-            enc.set_repeat(Repeat::Infinite).map_err(enc_err)?;
+            enc.repeat_forever().map_err(enc_err)?;
         }
         for i in &frames {
             let img = deckcraft_render::render_slide(doc, *i, &deckcraft_render::RenderOpts { scale, size: Some((w, h)), ..Default::default() });
             let buffer = image::RgbaImage::from_raw(w, h, on_white(&img, w, h))
                 .ok_or_else(|| EngineError::Other(format!("GIF export: slide {i} has no pixels")))?;
-            let delay = image::Delay::from_numer_denom_ms(u32::from(delay_cs) * 10, 1);
-            enc.encode_frame(image::Frame::from_parts(buffer, 0, 0, delay)).map_err(enc_err)?;
+            enc.add_frame(&buffer, u32::from(delay_cs) * 10).map_err(enc_err)?;
         }
     }
     Ok(GifOutput { bytes, frames: frames.len(), width: w, height: h, delay_cs })
@@ -234,7 +232,6 @@ pub fn encode(doc: &Presentation, opts: &GifOptions) -> Result<GifOutput> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-    use image::AnimationDecoder;
     use serde_json::json;
 
     use super::*;
@@ -263,10 +260,11 @@ mod tests {
         dir.join(name)
     }
 
-    fn decode(bytes: &[u8]) -> (image::metadata::LoopCount, Vec<image::Frame>) {
-        let dec = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).unwrap();
-        let count = dec.loop_count();
-        (count, dec.into_frames().collect_frames().unwrap())
+    /// Whether the GIF loops forever, and its frames.
+    fn decode(bytes: &[u8]) -> (bool, Vec<deckcraft_picture::GifFrame>) {
+        let dec = deckcraft_picture::GifFrames::new(bytes).unwrap();
+        let forever = dec.loops_forever();
+        (forever, dec.map(|f| f.unwrap()).collect())
     }
 
     /// The NETSCAPE2.0 application block's loop count, if the GIF has one.
@@ -291,15 +289,15 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         assert!(bytes.starts_with(b"GIF89a"));
         assert_eq!(netscape_loops(&bytes), Some(0), "loops forever by default");
-        let (count, frames) = decode(&bytes);
-        assert!(matches!(count, image::metadata::LoopCount::Infinite));
+        let (forever, frames) = decode(&bytes);
+        assert!(forever);
         assert_eq!(frames.len(), 3, "the hidden slide is skipped");
         // Slides are 16:9: 320×180.
         let expected = [COLOURS[0].1, COLOURS[1].1, COLOURS[3].1];
         for (f, want) in frames.iter().zip(expected) {
-            assert_eq!((f.buffer().width(), f.buffer().height()), (320, 180));
-            assert_eq!(f.delay().numer_denom_ms(), (1500, 1));
-            let px = f.buffer().get_pixel(160, 90).0;
+            assert_eq!((f.image.width(), f.image.height()), (320, 180));
+            assert_eq!(f.delay_ms, 1500);
+            let px = f.image.get_pixel(160, 90).0;
             assert!(close(px, want), "frame colour {px:?}, expected {want:?}");
         }
         assert_eq!((r["width"].as_u64(), r["height"].as_u64()), (Some(320), Some(180)));
@@ -317,8 +315,8 @@ mod tests {
         let (_, frames) = decode(&out.bytes);
         let want = [COLOURS[3].1, COLOURS[2].1, COLOURS[1].1];
         for (f, w) in frames.iter().zip(want) {
-            assert!(close(f.buffer().get_pixel(320, 180).0, w));
-            assert_eq!(f.delay().numer_denom_ms(), (5000, 1), "5 seconds by default");
+            assert!(close(f.image.get_pixel(320, 180).0, w));
+            assert_eq!(f.delay_ms, 5000, "5 seconds by default");
         }
         // A range that holds only the hidden slide has nothing to export.
         let o = GifOptions::from_params(&json!({"slides": [2]})).unwrap();

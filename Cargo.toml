@@ -32,6 +32,7 @@ deckcraft-engine = { path = "crates/engine" }
 deckcraft-mcp = { path = "crates/mcp" }
 deckcraft-ui-egui = { path = "crates/ui-egui" }
 deckcraft-media = { path = "crates/media" }
+deckcraft-picture = { path = "crates/picture" }
 # codecs (ported from FilmCraft, same owner and licence)
 deckcraft-bitstream = { path = "crates/bitstream" }
 deckcraft-h264 = { path = "crates/h264" }
@@ -61,7 +62,25 @@ skrifa = "0.47"
 harfrust = "0.13"
 vello_cpu = "0.2"
 vello_common = { version = "0.2", default-features = false }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "bmp"] }
+# PNG, GIF and WebP are read and written by the Remade With Rust codecs below, through
+# deckcraft-picture; `image` keeps JPEG (zune-jpeg), BMP and TIFF and the pixel container.
+image = { version = "0.25", default-features = false, features = ["jpeg", "tiff", "bmp"] }
+# Remade With Rust picture codecs (pure Rust, MIT OR Apache-2.0): rusty_png has image-png 0.17's
+# API, rusty_gif gif 0.14's (its quantizer is new), rusty_webp image-webp 0.2's.
+rusty_png = "0.3.2"
+rusty_gif = "0.1.2"
+rusty_webp = "0.1.3"
+# Remade With Rust audio decoders (crates/media/src/house.rs): MP3 (Layer III), AAC, FLAC, and PCM
+# and IMA ADPCM WAV. symphonia (crates/media) keeps Vorbis and what these don't cover.
+rusty_mp3 = "1.0.1"
+rusty_aac = "1.1.1"
+rusty_flac = "0.2.1"
+rusty_esp_audio-core = "0.1.2"
+rff-core = "0.2.4"
+rff-codec = "0.2.4"
+rff-format = "0.2.4"
+rff-format-wav = "0.2.4"
+rff-codec-pcm = "0.2.4"
 craft-pdf = { git = "https://github.com/storytold/craft-libs", rev = "c3487320b2d1de657b860b3c8abb44e1f2b32bd8", version = "=0.1.0", default-features = false, features = ["write"] }
 i_overlay = "9"
 quick-xml = "0.41"

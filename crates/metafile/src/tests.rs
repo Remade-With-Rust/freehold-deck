@@ -1758,7 +1758,7 @@ fn emfplus_object_split_across_records_is_joined() {
 fn emfplus_compressed_png_image_decodes() {
     let mut png = Vec::new();
     let img = image::RgbaImage::from_pixel(3, 1, image::Rgba([1, 2, 3, 255]));
-    image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgba8(img), &mut std::io::Cursor::new(&mut png)).unwrap();
     let obj = cat(vec![h32(0xDBC0_1002), h32(1), h32(0), h32(0), h32(0), h32(0), h32(1), png]);
     let draw = prec(0x401A, 2, &cat(vec![h32(0), h32(2), f32s(&[0.0, 0.0, 3.0, 1.0]), f32s(&[0.0, 0.0, 3.0, 1.0])]));
     let p = plus_pic(vec![prec(0x4008, 0x0500 | 2, &obj), draw]);

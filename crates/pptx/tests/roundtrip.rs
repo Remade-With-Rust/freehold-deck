@@ -22,7 +22,7 @@ use deckcraft_model::{
 fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
     let img = image::RgbImage::from_pixel(w, h, image::Rgb(rgb));
     let mut out = std::io::Cursor::new(vec![]);
-    image::DynamicImage::ImageRgb8(img).write_to(&mut out, image::ImageFormat::Png).expect("png");
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgb8(img), &mut out).expect("png");
     out.into_inner()
 }
 
@@ -1771,7 +1771,7 @@ fn compress_pictures_shrinks_the_file_and_keeps_shared_originals() {
     let big = {
         let img = image::RgbImage::from_fn(1600, 1600, |x, y| image::Rgb([(x * 31 % 251) as u8, (y * 17 % 253) as u8, ((x * y) % 255) as u8]));
         let mut out = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::ImageRgb8(img).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        deckcraft_picture::write_png_to(image::DynamicImage::ImageRgb8(img), &mut out).unwrap();
         out.into_inner()
     };
     let mut s = Session::with_new();
@@ -1782,7 +1782,7 @@ fn compress_pictures_shrinks_the_file_and_keeps_shared_originals() {
     assert_eq!(r["pictures"], 1, "{r}");
     let doc = s.doc().unwrap().doc.clone();
     assert_eq!(doc.media.len(), 1, "the original is gone");
-    let img = image::load_from_memory(&doc.media[0].data).unwrap();
+    let img = deckcraft_picture::load(&doc.media[0].data).unwrap();
     assert_eq!((img.width(), img.height()), (300, 300), "2 in at 150 ppi");
     let size_after = deckcraft_pptx::export(&doc).unwrap().len();
     assert!(size_after * 4 < size_before, "{size_before} → {size_after}");

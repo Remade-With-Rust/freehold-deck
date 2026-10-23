@@ -23,4 +23,5 @@ serde_json = { workspace = true }
 deckcraft-color = { workspace = true }
 deckcraft-geom = { workspace = true }
 image = { workspace = true }
+deckcraft-picture = { workspace = true }
 zip = { workspace = true }

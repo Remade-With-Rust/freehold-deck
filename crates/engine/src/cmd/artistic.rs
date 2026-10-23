@@ -129,12 +129,11 @@ pub fn apply(effect: &str, img: &RgbaImage) -> Option<RgbaImage> {
 
 /// Decodes `data`, applies `effect` and encodes a PNG.
 fn process(effect: &str, data: &[u8]) -> Result<Vec<u8>> {
-    let img = image::load_from_memory(data).map_err(|_| bad("picture.artisticEffect", "this picture's format can't be processed"))?;
+    let img = deckcraft_picture::load(data).map_err(|_| bad("picture.artisticEffect", "this picture's format can't be processed"))?;
     let img = if img.width().max(img.height()) > MAX_SIDE { img.thumbnail(MAX_SIDE, MAX_SIDE) } else { img };
     let out = apply(effect, &img.to_rgba8()).ok_or_else(|| bad("picture.artisticEffect", "unknown effect"))?;
     let mut png = Vec::new();
-    image::DynamicImage::ImageRgba8(out)
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgba8(out), &mut std::io::Cursor::new(&mut png))
         .map_err(|_| bad("picture.artisticEffect", "the processed picture couldn't be stored"))?;
     Ok(png)
 }

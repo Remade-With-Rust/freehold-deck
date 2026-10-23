@@ -459,7 +459,7 @@ fn a_retina_export_records_144_dpi_and_still_decodes() {
     let img = Image { width: 4, height: 2, pixels: [255, 0, 0, 255].repeat(8) };
     let png = img.to_png_at(144.0);
     assert_eq!(image_dpi(&png), Some((144.0, 144.0)));
-    let decoded = image::load_from_memory(&png).unwrap();
+    let decoded = deckcraft_picture::load(&png).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (4, 2));
     let again = images::stamp_png_dpi(&png, 72.0);
     assert_eq!(again.len(), png.len(), "a second pHYs chunk is not written");
@@ -646,10 +646,14 @@ fn diff_px(a: &Image, b: &Image) -> usize {
 
 /// Two 8×8 frames, red then blue, 100 ms each.
 fn two_frame_gif() -> Vec<u8> {
-    use image::{Delay, Frame, Rgba, RgbaImage};
-    let frame = |c: [u8; 4]| Frame::from_parts(RgbaImage::from_pixel(8, 8, Rgba(c)), 0, 0, Delay::from_numer_denom_ms(100, 1));
+    use image::{Rgba, RgbaImage};
     let mut out = Vec::new();
-    image::codecs::gif::GifEncoder::new(&mut out).encode_frames([frame([255, 0, 0, 255]), frame([0, 0, 255, 255])]).expect("gif");
+    {
+        let mut enc = deckcraft_picture::GifWriter::new(&mut out, 1);
+        for c in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+            enc.add_frame(&RgbaImage::from_pixel(8, 8, Rgba(c)), 100).expect("gif");
+        }
+    }
     out
 }
 
@@ -976,7 +980,7 @@ fn a_background_is_laid_over_white() {
     // half-transparent colour: PowerPoint shows white around and under them, not transparency.
     use deckcraft_model::style::{Fill, PictureFill, PictureMode};
     let mut png = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 4, image::Rgb([0, 0, 200]))).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 4, image::Rgb([0, 0, 200]))), &mut png).unwrap();
     let mut p = deck_with(vec![]);
     let media = p.add_media("bg.png", "image/png", png.into_inner()).expect("media");
     let pf = PictureFill { media, mode: PictureMode::Stretch { fill_rect: [0.5, 0.5, 0.0, 0.0] }, ..Default::default() };
@@ -1540,8 +1544,7 @@ fn an_object_deckcraft_doesnt_model_shows_its_preview_picture() {
     // as PowerPoint does; with no preview it draws nothing.
     let png = {
         let mut out = std::io::Cursor::new(vec![]);
-        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 2, image::Rgb([200, 20, 20])))
-            .write_to(&mut out, image::ImageFormat::Png)
+        deckcraft_picture::write_png_to(image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 2, image::Rgb([200, 20, 20]))), &mut out)
             .unwrap();
         out.into_inner()
     };
@@ -1901,7 +1904,7 @@ fn a_picture_casts_its_shadow_from_its_pixels() {
     let png = {
         let img = image::RgbaImage::from_fn(8, 4, |x, _| if x < 4 { image::Rgba([0, 0, 0, 0]) } else { image::Rgba([20, 160, 20, 255]) });
         let mut out = std::io::Cursor::new(vec![]);
-        image::DynamicImage::ImageRgba8(img).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        deckcraft_picture::write_png_to(image::DynamicImage::ImageRgba8(img), &mut out).unwrap();
         out.into_inner()
     };
     let shadow = deckcraft_model::style::Shadow {
@@ -2542,7 +2545,7 @@ fn fine_stripes_png() -> Vec<u8> {
     let img =
         image::RgbaImage::from_fn(1024, 1024, |x, _| if (x / 2) % 2 == 0 { image::Rgba([0, 0, 0, 255]) } else { image::Rgba([255, 255, 255, 255]) });
     let mut out = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgba8(img).write_to(&mut out, image::ImageFormat::Png).expect("png");
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgba8(img), &mut out).expect("png");
     out.into_inner()
 }
 

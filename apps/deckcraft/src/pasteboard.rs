@@ -26,7 +26,7 @@ pub fn image_png() -> Option<Vec<u8>> {
     let height = u32::try_from(img.height).ok()?;
     let rgba = image::RgbaImage::from_raw(width, height, img.bytes.into_owned())?;
     let mut out = Vec::new();
-    rgba.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?;
+    deckcraft_picture::write_png_to(rgba, &mut std::io::Cursor::new(&mut out)).ok()?;
     Some(out)
 }
 
@@ -53,7 +53,7 @@ mod tests {
         cb.set_image(img).expect("set image");
         drop(cb);
         let png = super::image_png().expect("png");
-        let decoded = image::load_from_memory(&png).expect("decode").to_rgba8();
+        let decoded = deckcraft_picture::load(&png).expect("decode").to_rgba8();
         let p = decoded.get_pixel(0, 0);
         assert!(p[0] > 200 && p[1] < 40 && p[3] > 200, "{p:?}");
     }

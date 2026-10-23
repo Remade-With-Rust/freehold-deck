@@ -484,8 +484,5 @@ pub fn poster_frame(bytes: &Bytes, t: f64) -> Result<Frame> {
 /// [`poster_frame`] as PNG bytes.
 pub fn poster_png(bytes: &Bytes, t: f64) -> Result<Vec<u8>> {
     let f = poster_frame(bytes, t)?;
-    let img = image::RgbaImage::from_raw(f.width, f.height, f.rgba).ok_or(MediaError::Corrupt("bad picture size".into()))?;
-    let mut out = Vec::new();
-    image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).map_err(dec_err)?;
-    Ok(out)
+    deckcraft_picture::encode_png_rgba8(f.width, f.height, &f.rgba).map_err(MediaError::Corrupt)
 }

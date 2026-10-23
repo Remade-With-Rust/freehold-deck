@@ -1480,7 +1480,7 @@ mod tests {
         let mut img = image::RgbaImage::new(2, 2);
         img.put_pixel(0, 0, image::Rgba([10, 20, 30, 255]));
         let mut bytes = Vec::new();
-        image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        deckcraft_picture::write_png_to(image::DynamicImage::ImageRgba8(img), &mut std::io::Cursor::new(&mut bytes)).unwrap();
         crate::cmd::base64_encode(&bytes)
     }
 

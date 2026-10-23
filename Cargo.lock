@@ -898,6 +898,7 @@ dependencies = [
  "cpal",
  "deckcraft-engine",
  "deckcraft-media",
+ "deckcraft-picture",
  "deckcraft-ui-egui",
  "eframe",
  "egui",
@@ -965,6 +966,7 @@ dependencies = [
  "deckcraft-media",
  "deckcraft-model",
  "deckcraft-pdf",
+ "deckcraft-picture",
  "deckcraft-pptx",
  "deckcraft-render",
  "deckcraft-text",
@@ -1060,9 +1062,18 @@ dependencies = [
  "deckcraft-matroska",
  "deckcraft-ogg",
  "deckcraft-opus",
+ "deckcraft-picture",
  "deckcraft-vp9",
- "image",
  "log",
+ "rff-codec",
+ "rff-codec-pcm",
+ "rff-core",
+ "rff-format",
+ "rff-format-wav",
+ "rusty_aac",
+ "rusty_esp_audio-core",
+ "rusty_flac",
+ "rusty_mp3",
  "symphonia",
  "thiserror 2.0.21",
 ]
@@ -1071,6 +1082,7 @@ dependencies = [
 name = "deckcraft-metafile"
 version = "0.9.0"
 dependencies = [
+ "deckcraft-picture",
  "image",
  "kurbo",
  "thiserror 2.0.21",
@@ -1115,6 +1127,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "deckcraft-picture"
+version = "0.9.0"
+dependencies = [
+ "image",
+ "rusty_gif",
+ "rusty_png",
+ "rusty_webp",
+]
+
+[[package]]
 name = "deckcraft-pptx"
 version = "0.9.0"
 dependencies = [
@@ -1122,6 +1144,7 @@ dependencies = [
  "deckcraft-engine",
  "deckcraft-geom",
  "deckcraft-model",
+ "deckcraft-picture",
  "image",
  "log",
  "quick-xml",
@@ -1140,6 +1163,7 @@ dependencies = [
  "deckcraft-geom",
  "deckcraft-metafile",
  "deckcraft-model",
+ "deckcraft-picture",
  "deckcraft-text",
  "image",
  "kurbo",
@@ -1451,6 +1475,12 @@ checksum = "52c8d4141cf0f60fb2f7aefaf352d3ffa5171ef0ab09731c64391801e95e48f1"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "embedded-hal"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "361a90feb7004eca4019fb28352a9465666b24f840f5c3cddf0ff13920590b89"
 
 [[package]]
 name = "encoding_rs"
@@ -2233,9 +2263,6 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
- "color_quant",
- "gif",
- "image-webp",
  "moxcms",
  "num-traits",
  "png",
@@ -3687,6 +3714,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "rff-codec"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed5e4d6500121bb1dd3d3b19623a236253f59980365bfda5ec86c3213d59a0e3"
+dependencies = [
+ "rff-core",
+]
+
+[[package]]
+name = "rff-codec-pcm"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15d14623ec5974d636be4f8574f09d187c9527f3031eda763295b17a671a05ce"
+dependencies = [
+ "rff-codec",
+ "rff-core",
+]
+
+[[package]]
+name = "rff-core"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "868b8d79b0819bfa63277238ca968373ebebc06637c64abafc58a7e0502ee7fb"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rff-format"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c32f9ba14e6304d258a42d94e8794bcedf804e5d1d0827c0d598f411e421e30c"
+dependencies = [
+ "rff-core",
+]
+
+[[package]]
+name = "rff-format-wav"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e15b1fd533582c0a3d88a68a9a9f00a9f8ab25a3622294ea952507d3921ea4f6"
+dependencies = [
+ "rff-core",
+ "rff-format",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3752,6 +3826,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "rusty_aac"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9408128402e729f7f5b71f05870198b9140bcb597e6e09dddc75f1272f7aec48"
+
+[[package]]
 name = "rusty_alloc"
 version = "2.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3772,6 +3852,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "rusty_esp_audio-core"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27a914ecd659f7706822ec3161490d166b1da32ca79a805557ed35fc586b0194"
+dependencies = [
+ "embedded-hal",
+ "libm",
+ "rusty_esp_core",
+ "rusty_esp_dsp",
+]
+
+[[package]]
+name = "rusty_esp_core"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8cd4b945faea70ba6ff555dc7208b86a29761b31952135d433565f57bb742cc"
+
+[[package]]
+name = "rusty_esp_dsp"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc7bb8823b59d07b65a1cdcceb19cb346c83d05f04f02a01febb20312d23a835"
+dependencies = [
+ "libm",
+ "rusty_esp_core",
+]
+
+[[package]]
+name = "rusty_flac"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "402d9f234b96d41e863fcf63eea4385be52ec7ee61cd68a4c615cc6a9cc6f3df"
+
+[[package]]
+name = "rusty_gif"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "393cffe2139880b3c292734369304553fcb7ebcf0621d3af43f99278fd549a29"
+dependencies = [
+ "weezl",
+]
+
+[[package]]
 name = "rusty_json_turbo"
 version = "0.3.2"
 source = "git+https://github.com/Remade-With-Rust/rusty_json_turbo?rev=fedea2aa8025f4d7fd4eb02ea6041fbbee4d4d34#fedea2aa8025f4d7fd4eb02ea6041fbbee4d4d34"
@@ -3788,6 +3911,36 @@ dependencies = [
 name = "rusty_json_turbo-accel"
 version = "0.3.2"
 source = "git+https://github.com/Remade-With-Rust/rusty_json_turbo?rev=fedea2aa8025f4d7fd4eb02ea6041fbbee4d4d34#fedea2aa8025f4d7fd4eb02ea6041fbbee4d4d34"
+
+[[package]]
+name = "rusty_mp3"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f155ad4adb047b1a477c4b2788a20809e655e5bb7dce3061e34edf5fa92e1976"
+
+[[package]]
+name = "rusty_png"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a05ed49d4601aea04f4e5ecbd0d04eb0e73f7c31ada849e7bf9e7b37eb23c05"
+dependencies = [
+ "bitflags 1.3.2",
+ "crc32fast",
+ "fdeflate",
+ "flate2",
+ "miniz_oxide 0.8.9",
+ "simd-adler32",
+]
+
+[[package]]
+name = "rusty_webp"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e798637336691aebf746f98a1adde4067490fd85bf29271666050bfb44c33211"
+dependencies = [
+ "byteorder-lite",
+ "quick-error 2.0.1",
+]
 
 [[package]]
 name = "rustybuzz"

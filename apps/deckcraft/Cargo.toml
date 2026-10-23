@@ -28,6 +28,8 @@ winresource = "0.1"
 rfd = { workspace = true }
 arboard = { workspace = true, features = ["image-data"] }
 image = { workspace = true }
+# Pasted pictures are stored as PNG (rusty_png).
+deckcraft-picture = { workspace = true }
 cpal = "0.16"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]

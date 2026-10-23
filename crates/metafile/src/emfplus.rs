@@ -1276,13 +1276,11 @@ fn top_down(mut img: Rgba) -> Rgba {
 }
 
 fn decode_compressed(bytes: &[u8]) -> Option<Rgba> {
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(1 << 15);
     limits.max_image_height = Some(1 << 15);
     limits.max_alloc = Some((crate::MAX_PIXELS * 4) as u64);
-    reader.limits(limits);
-    let img = reader.decode().ok()?.to_rgba8();
+    let img = deckcraft_picture::decode(bytes, &limits).ok()?.to_rgba8();
     let (w, h) = (img.width() as usize, img.height() as usize);
     if w.checked_mul(h)? > crate::MAX_PIXELS {
         return None;

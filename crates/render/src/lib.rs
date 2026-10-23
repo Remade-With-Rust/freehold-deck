@@ -100,13 +100,13 @@ impl Image {
     pub fn to_png(&self) -> Vec<u8> {
         let mut px = self.to_straight();
         px.resize(self.width as usize * self.height as usize * 4, 0);
-        let Some(img) = image::RgbaImage::from_raw(self.width, self.height, px) else { return Vec::new() };
-        let mut buf = Vec::new();
-        if let Err(e) = img.write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png) {
-            log::error!("PNG encode: {e}");
-            return Vec::new();
+        match deckcraft_picture::encode_png_rgba8(self.width, self.height, &px) {
+            Ok(buf) => buf,
+            Err(e) => {
+                log::error!("PNG encode: {e}");
+                Vec::new()
+            }
         }
-        buf
     }
 
     /// PNG of this image whose `pHYs` chunk says `dpi` dots per inch.

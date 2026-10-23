@@ -43,18 +43,16 @@ const MAX_DECODE_BYTES: u64 = 512 << 20;
 
 /// Decode `data` within [`MAX_PIXELS`] and [`MAX_DECODE_BYTES`]: the size is read from the header
 /// first, so a picture claiming to be huge is never decoded.
-fn decode(data: &[u8], format: image::ImageFormat) -> Option<image::DynamicImage> {
-    let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(data), format).into_dimensions().ok()?;
+fn decode(data: &[u8]) -> Option<image::DynamicImage> {
+    let (w, h) = deckcraft_picture::dimensions(data)?;
     if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS {
         return None;
     }
-    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(data), format);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(w);
     limits.max_image_height = Some(h);
     limits.max_alloc = Some(MAX_DECODE_BYTES);
-    reader.limits(limits);
-    reader.decode().ok()
+    deckcraft_picture::decode(data, &limits).ok()
 }
 
 /// Compress `data` for a picture shown `w_pt` × `h_pt` with `crop`, at `ppi`. `None` when the
@@ -65,7 +63,7 @@ fn pack(data: &[u8], crop: [f64; 4], w_pt: f64, h_pt: f64, ppi: f64, delete_crop
     if !matches!(format, F::Png | F::Jpeg | F::Bmp | F::Tiff | F::WebP) {
         return None;
     }
-    let mut img = decode(data, format)?;
+    let mut img = decode(data)?;
     let (iw, ih) = (img.width() as f64, img.height() as f64);
     if iw < 1.0 || ih < 1.0 {
         return None;
@@ -105,7 +103,7 @@ fn pack(data: &[u8], crop: [f64; 4], w_pt: f64, h_pt: f64, ppi: f64, delete_crop
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85).encode_image(&rgb).ok()?;
         "image/jpeg"
     } else {
-        img.write_to(&mut out, F::Png).ok()?;
+        deckcraft_picture::write_png_to(img, &mut out).ok()?;
         "image/png"
     };
     let bytes = out.into_inner();
@@ -215,7 +213,7 @@ mod tests {
     fn png(w: u32, h: u32) -> Vec<u8> {
         let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x * 7 % 256) as u8, (y * 5 % 256) as u8, ((x ^ y) % 256) as u8]));
         let mut out = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::ImageRgb8(img).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        deckcraft_picture::write_png_to(image::DynamicImage::ImageRgb8(img), &mut out).unwrap();
         out.into_inner()
     }
 
@@ -223,7 +221,7 @@ mod tests {
     fn pack_downsamples_to_the_shown_size() {
         // 2000 px shown at 1 inch: 150 ppi needs 150 px.
         let pk = pack(&png(2000, 1000), [0.0; 4], 72.0, 36.0, 150.0, true).unwrap();
-        let img = image::load_from_memory(&pk.bytes).unwrap();
+        let img = deckcraft_picture::load(&pk.bytes).unwrap();
         assert_eq!((img.width(), img.height()), (150, 75));
         assert_eq!(pk.content_type, "image/png");
         // Already small enough: nothing to do.
@@ -238,12 +236,12 @@ mod tests {
         // Left half cropped away, shown 2 in wide at 100 ppi → 200 px of the visible half.
         let pk = pack(&src, [0.5, 0.0, 0.0, 0.0], 144.0, 288.0, 100.0, true).unwrap();
         assert_eq!(pk.crop, [0.0; 4]);
-        let img = image::load_from_memory(&pk.bytes).unwrap();
+        let img = deckcraft_picture::load(&pk.bytes).unwrap();
         assert_eq!((img.width(), img.height()), (200, 400));
         // Keeping the crop: the whole image stays, scaled so the visible half has its pixels.
         let pk = pack(&src, [0.5, 0.0, 0.0, 0.0], 72.0, 72.0, 100.0, false).unwrap();
         assert_eq!(pk.crop, [0.5, 0.0, 0.0, 0.0]);
-        let img = image::load_from_memory(&pk.bytes).unwrap();
+        let img = deckcraft_picture::load(&pk.bytes).unwrap();
         assert_eq!(img.width(), 200);
     }
 
@@ -279,11 +277,8 @@ mod tests {
     fn huge_pictures_are_not_decoded() {
         // 72 MP: over the cap, though within what the decoder would allocate by default.
         let data = png_header(9_000, 8_000);
-        assert_eq!(
-            image::ImageReader::with_format(std::io::Cursor::new(&data), image::ImageFormat::Png).into_dimensions().ok(),
-            Some((9_000, 8_000))
-        );
-        assert!(decode(&data, image::ImageFormat::Png).is_none());
+        assert_eq!(deckcraft_picture::png_dimensions(&data), Some((9_000, 8_000)));
+        assert!(decode(&data).is_none());
         assert!(pack(&data, [0.0; 4], 72.0, 72.0, 96.0, true).is_none());
     }
 

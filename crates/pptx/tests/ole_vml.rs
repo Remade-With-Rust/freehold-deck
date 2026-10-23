@@ -19,9 +19,7 @@ const CONTROLS: &str = r#"<p:controls><mc:AlternateContent xmlns:mc="http://sche
 
 fn png(v: u8) -> Vec<u8> {
     let mut out = Cursor::new(vec![]);
-    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(2, 2, image::Rgb([v, v, v])))
-        .write_to(&mut out, image::ImageFormat::Png)
-        .expect("png");
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(2, 2, image::Rgb([v, v, v]))), &mut out).expect("png");
     out.into_inner()
 }
 

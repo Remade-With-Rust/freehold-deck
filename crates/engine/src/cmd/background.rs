@@ -142,18 +142,17 @@ fn remove_background(s: &mut Session, p: &Value) -> Result<Value> {
             let Some(sh) = st.shape(*id) else { continue };
             let ShapeKind::Picture { fill } = &sh.kind else { continue };
             let Some(item) = st.doc.media(fill.media) else { continue };
-            let Ok(reader) = image::ImageReader::new(std::io::Cursor::new(item.data.as_slice())).with_guessed_format() else { continue };
-            let Ok((iw, ih)) = reader.into_dimensions() else { continue };
+            let Some((iw, ih)) = deckcraft_picture::dimensions(&item.data) else { continue };
             if u64::from(iw) * u64::from(ih) > MAX_PIXELS {
                 return Err(bad("picture.removeBackground", format!("{iw}×{ih} pixels is too large; compress the picture first")));
             }
-            let Ok(dynimg) = image::load_from_memory(&item.data) else { continue };
+            let Ok(dynimg) = deckcraft_picture::load(&item.data) else { continue };
             let mut img = dynimg.to_rgba8();
             if matte(&mut img, tolerance) == 0 {
                 continue;
             }
             let mut png = vec![];
-            if image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).is_err() {
+            if deckcraft_picture::write_png_to(image::DynamicImage::ImageRgba8(img), &mut std::io::Cursor::new(&mut png)).is_err() {
                 continue;
             }
             let stem = item.name.rsplit_once('.').map_or(item.name.as_str(), |(a, _)| a);
@@ -219,7 +218,7 @@ mod tests {
     #[test]
     fn remove_background_replaces_the_picture_and_undoes() {
         let mut png = vec![];
-        image::DynamicImage::ImageRgba8(disc()).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        deckcraft_picture::write_png_to(image::DynamicImage::ImageRgba8(disc()), &mut std::io::Cursor::new(&mut png)).unwrap();
         let mut s = Session::with_new();
         let r = s.execute("insert.picture", &json!({"data": base64_encode(&png), "name": "disc.png"})).unwrap();
         let id = r["id"].as_u64().unwrap();
@@ -233,7 +232,7 @@ mod tests {
         assert_ne!(before, after);
         let item = s.doc().unwrap().doc.media(after).unwrap().clone();
         assert_eq!(item.name, "disc-no-background.png");
-        let img = image::load_from_memory(&item.data).unwrap().to_rgba8();
+        let img = deckcraft_picture::load(&item.data).unwrap().to_rgba8();
         assert_eq!(img.get_pixel(0, 0).0[3], 0);
         s.execute("edit.undo", &json!({})).unwrap();
         assert_eq!(media_of(&s), before);

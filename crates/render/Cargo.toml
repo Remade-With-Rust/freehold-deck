@@ -19,6 +19,8 @@ deckcraft-text = { workspace = true }
 vello_cpu = { workspace = true }
 vello_common = { workspace = true }
 image = { workspace = true }
+# Pictures: PNG, GIF and WebP through the Remade With Rust codecs (crates/picture).
+deckcraft-picture = { workspace = true }
 log = { workspace = true }
 kurbo = { workspace = true }
 skrifa = { workspace = true }

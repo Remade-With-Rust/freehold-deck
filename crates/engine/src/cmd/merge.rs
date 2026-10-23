@@ -280,8 +280,7 @@ mod tests {
 
     fn picture_and_text(s: &mut Session) -> (ShapeId, ShapeId) {
         let mut png = Vec::new();
-        image::RgbaImage::from_pixel(40, 20, image::Rgba([0, 128, 255, 255]))
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        deckcraft_picture::write_png_to(image::RgbaImage::from_pixel(40, 20, image::Rgba([0, 128, 255, 255])), &mut std::io::Cursor::new(&mut png))
             .expect("png");
         let _ = s.execute("slide.new", &json!({"layout": "blank"}));
         let r = s

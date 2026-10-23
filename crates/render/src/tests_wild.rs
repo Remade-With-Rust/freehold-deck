@@ -259,7 +259,7 @@ fn shadows_are_cast_by_what_is_drawn() {
 #[allow(clippy::unwrap_used)]
 fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
     let mut out = std::io::Cursor::new(vec![]);
-    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb(rgb))).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb(rgb))), &mut out).unwrap();
     out.into_inner()
 }
 
@@ -392,7 +392,7 @@ fn a_3d_pictures_border_stays_centred_on_its_edge() {
 fn half_red_half_blue() -> Vec<u8> {
     let img = image::RgbImage::from_fn(8, 4, |x, _| if x < 4 { image::Rgb([255, 0, 0]) } else { image::Rgb([0, 0, 255]) });
     let mut out = std::io::Cursor::new(vec![]);
-    image::DynamicImage::ImageRgb8(img).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgb8(img), &mut out).unwrap();
     out.into_inner()
 }
 

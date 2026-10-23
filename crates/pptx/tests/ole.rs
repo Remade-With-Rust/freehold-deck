@@ -6,8 +6,7 @@ use deckcraft_model::{ShapeKind, defaults};
 
 fn png() -> Vec<u8> {
     let mut out = Cursor::new(vec![]);
-    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 4, image::Rgb([10, 200, 30])))
-        .write_to(&mut out, image::ImageFormat::Png)
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 4, image::Rgb([10, 200, 30]))), &mut out)
         .expect("png");
     out.into_inner()
 }

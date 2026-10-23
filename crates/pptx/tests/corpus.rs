@@ -16,7 +16,7 @@ use deckcraft_model::{Comment, Geom, PhType, Presentation, ShapeKind, Slide, def
 fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
     let img = image::RgbImage::from_pixel(w, h, image::Rgb(rgb));
     let mut out = Cursor::new(vec![]);
-    image::DynamicImage::ImageRgb8(img).write_to(&mut out, image::ImageFormat::Png).expect("png");
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgb8(img), &mut out).expect("png");
     out.into_inner()
 }
 

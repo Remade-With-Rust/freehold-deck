@@ -10,7 +10,7 @@ use deckcraft_model::{Presentation, Shape, ShapeId, ShapeKind, Slide, defaults};
 fn png() -> Vec<u8> {
     let img = image::RgbImage::from_pixel(4, 4, image::Rgb([10, 200, 30]));
     let mut out = Cursor::new(vec![]);
-    image::DynamicImage::ImageRgb8(img).write_to(&mut out, image::ImageFormat::Png).expect("png");
+    deckcraft_picture::write_png_to(image::DynamicImage::ImageRgb8(img), &mut out).expect("png");
     out.into_inner()
 }
 

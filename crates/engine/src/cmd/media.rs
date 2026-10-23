@@ -239,10 +239,14 @@ mod tests {
 
     #[test]
     fn gif_play_pauses_and_resumes_an_animated_gif() {
-        use image::{Delay, Frame, Rgba, RgbaImage};
-        let frame = |c: [u8; 4]| Frame::from_parts(RgbaImage::from_pixel(8, 8, Rgba(c)), 0, 0, Delay::from_numer_denom_ms(100, 1));
+        use image::{Rgba, RgbaImage};
         let mut gif = Vec::new();
-        image::codecs::gif::GifEncoder::new(&mut gif).encode_frames([frame([255, 0, 0, 255]), frame([0, 0, 255, 255])]).expect("gif");
+        {
+            let mut enc = deckcraft_picture::GifWriter::new(&mut gif, 1);
+            for c in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+                enc.add_frame(&RgbaImage::from_pixel(8, 8, Rgba(c)), 100).expect("gif");
+            }
+        }
         let mut s = Session::with_new();
         let _ = s.execute("slide.new", &json!({"layout": "blank"}));
         assert!(s.execute("media.gifPlay", &json!({})).is_err(), "no GIF yet");
