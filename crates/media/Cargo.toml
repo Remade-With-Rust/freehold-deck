@@ -21,7 +21,7 @@ thiserror = { workspace = true }
 log = { workspace = true }
 # Poster frames are written as PNG (rusty_png).
 deckcraft-picture = { workspace = true }
-# Remade With Rust audio decoders (src/house.rs): MP3, AAC, FLAC, PCM and IMA ADPCM WAV.
+# Remade With Rust audio decoders (src/house.rs): MP3, AAC, FLAC, Vorbis, PCM and IMA ADPCM WAV.
 rusty_mp3 = { workspace = true }
 rusty_aac = { workspace = true }
 rusty_flac = { workspace = true }
@@ -31,7 +31,8 @@ rff-codec = { workspace = true }
 rff-format = { workspace = true }
 rff-format-wav = { workspace = true }
 rff-codec-pcm = { workspace = true }
-# Audio decoding for what the decoders above don't cover: Vorbis, ALAC, AIFF, CAF, MP1/MP2,
-# MS ADPCM and the other WAV codecs, PCM in MP4 / Matroska, and any file the house decoders fail
-# on (MPL-2.0, used unmodified, as in FilmCraft).
+rff-codec-vorbis = { workspace = true }
+# Audio decoding for what the decoders above don't cover: ALAC, AIFF, CAF, MP1/MP2, MS ADPCM and
+# the other WAV codecs, PCM in MP4 / Matroska, and any file the house decoders fail on, Vorbis
+# included (MPL-2.0, used unmodified, as in FilmCraft).
 symphonia = { version = "0.5.5", default-features = false, features = ["aac", "adpcm", "alac", "flac", "mp1", "mp2", "mp3", "pcm", "vorbis", "wav", "aiff", "caf", "ogg", "mkv", "isomp4"] }

@@ -1,10 +1,10 @@
 //! Audio decoding to interleaved f32 PCM.
 //!
 //! Opus (Ogg, WebM / Matroska) uses our own decoder. MP3, AAC (ADTS, M4A / MP4 / MOV, Matroska),
-//! FLAC, PCM WAV and IMA ADPCM WAV use the Remade With Rust decoders (`house`). Everything else —
-//! Vorbis, ALAC, AIFF, CAF, MP1/MP2, MS ADPCM and other WAV codecs, PCM in MP4 / Matroska — and any
-//! file a house decoder fails on goes through symphonia (MPL-2.0, used unmodified), with gapless
-//! trimming on.
+//! FLAC, Vorbis (Ogg, Matroska), PCM WAV and IMA ADPCM WAV use the Remade With Rust decoders
+//! (`house`). Everything else — ALAC, AIFF, CAF, MP1/MP2, MS ADPCM and other WAV codecs, PCM in
+//! MP4 / Matroska — and any file a house decoder fails on goes through symphonia (MPL-2.0, used
+//! unmodified), with gapless trimming on.
 
 use std::io::Cursor;
 
@@ -73,7 +73,7 @@ pub fn decode(bytes: &Bytes) -> Result<Pcm> {
         Container::Asf => Err(MediaError::Unsupported("Windows Media Audio (WMA)".into())),
         Container::Ogg => match decode_ogg_opus(bytes) {
             Some(r) => r,
-            None => contained(|| decode_symphonia(bytes, "ogg")),
+            None => house_or_symphonia(bytes, "ogg"),
         },
         Container::Matroska => match decode_mkv_opus(bytes) {
             Some(r) => r,

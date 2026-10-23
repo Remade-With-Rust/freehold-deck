@@ -5,12 +5,17 @@
 //!   `deckcraft-isobmff` / `deckcraft-matroska`);
 //! - FLAC, native and in Matroska: `rusty_flac`;
 //! - MP3 in Matroska: `rusty_mp3`;
+//! - Vorbis in Ogg and Matroska/WebM: `rusty_vorbis`, through `rff-codec-vorbis`, demuxed by our
+//!   own `deckcraft-ogg` / `deckcraft-matroska`. It outputs what FFmpeg's decoder does: `f32`, more
+//!   than two channels in FFmpeg/WAV order, an Ogg stream cut at its final granule position and a
+//!   Matroska track's DiscardPadding dropped. (symphonia, before, kept Vorbis channel order and
+//!   the encoder's end padding.)
 //! - PCM WAV (u8, s16, s24, f32): `rff-format-wav` and `rff-codec-pcm`;
 //! - IMA ADPCM WAV: `rusty_esp_audio-core`.
 //!
-//! [`decode`] and [`probe`] answer `None` for everything else, which stays on symphonia: Vorbis,
-//! ALAC, AIFF, CAF, MP1/MP2, MS ADPCM, A-law/µ-law and 32/64-bit WAV, PCM in MP4 or Matroska, FLAC
-//! in Ogg, MP3 in MP4, and any file whose header isn't laid out the way these readers expect. A
+//! [`decode`] and [`probe`] answer `None` for everything else, which stays on symphonia: ALAC,
+//! AIFF, CAF, MP1/MP2, MS ADPCM, A-law/µ-law and 32/64-bit WAV, PCM in MP4 or Matroska, FLAC in
+//! Ogg, MP3 in MP4, and any file whose header isn't laid out the way these readers expect. A
 //! file a house decoder fails on, or that has a packet it refuses, goes to symphonia too (see
 //! `audio::decode`): decoders hide damage differently, and a damaged file decodes as it did
 //! before. (Native FLAC is the exception: its damaged frames are skipped as symphonia skips them.)
@@ -44,8 +49,10 @@ enum Route {
     Adts(usize),
     /// AAC in MP4 / M4A / MOV.
     Mp4,
-    /// AAC, FLAC or MP3 in Matroska / WebM.
+    /// AAC, FLAC, MP3 or Vorbis in Matroska / WebM.
     Matroska,
+    /// Vorbis in Ogg (Opus is decoded before this, by `deckcraft-opus`).
+    Ogg,
     /// PCM or IMA ADPCM in WAV.
     Wav,
 }
@@ -66,6 +73,9 @@ fn route(b: &[u8]) -> Option<Route> {
         }
         if s.starts_with(b"RIFF") && s.get(8..12) == Some(b"WAVE") {
             return Some(Route::Wav);
+        }
+        if s.starts_with(b"OggS") {
+            return Some(Route::Ogg);
         }
     }
     // Symphonia's ADTS reader syncs on `FFF1` only (MPEG-4, no CRC).
@@ -106,6 +116,7 @@ pub(crate) fn decode(bytes: &crate::Bytes) -> Option<Result<Pcm, String>> {
             Route::Adts(at) => decode_adts(b, at),
             Route::Mp4 => decode_mp4(b)?,
             Route::Matroska => decode_mkv(b)?,
+            Route::Ogg => decode_ogg_vorbis(b)?,
             Route::Wav => match wav_layout(b)? {
                 Wav::Pcm(w) => decode_pcm_wav(bytes, &w),
                 Wav::Ima(w) => decode_ima(b, &w),
@@ -143,7 +154,7 @@ pub(crate) fn probe(bytes: &[u8]) -> Option<ProbeInfo> {
                 Some(("adpcm_ima_wav".into(), w.rate, w.channels, Some(frames)))
             }
         },
-        Route::Mp4 | Route::Matroska => None,
+        Route::Mp4 | Route::Matroska | Route::Ogg => None,
     }))
     .ok()
     .flatten()
@@ -260,6 +271,17 @@ impl Sink {
                 }
             }
         }
+    }
+
+    /// Frames kept so far.
+    fn frames(&self) -> u64 {
+        (self.out.len() / self.channels.max(1)) as u64
+    }
+
+    /// Drop the last `n` frames kept.
+    fn drop_back(&mut self, n: u64) {
+        let n = usize::try_from(n.min(self.frames())).unwrap_or(0);
+        self.out.truncate(self.out.len() - n * self.channels.max(1));
     }
 
     fn finish(self) -> Result<Pcm, String> {
@@ -792,6 +814,9 @@ const MAX_DEMUX_ERRORS: u32 = 64;
 enum PacketDecoder {
     Aac(Box<rusty_aac::AacDecoder>),
     Mp3(Box<rusty_mp3::Mp3Decoder>),
+    /// Vorbis: `rff-codec-vorbis` (`rusty_vorbis`), which outputs interleaved `f32` in FFmpeg's
+    /// (WAV) channel order and trims an Ogg stream's last packet to its final granule position.
+    Vorbis(Box<dyn rff_codec::Decoder>),
     /// FLAC frames, each decoded behind a copy of the stream's STREAMINFO.
     Flac {
         prefix: Vec<u8>,
@@ -811,8 +836,42 @@ impl PacketDecoder {
         Some(PacketDecoder::Flac { prefix, scratch: Vec::new(), chans: Vec::new(), scale: flac_scale(bits), rate })
     }
 
+    /// A Vorbis decoder set up from the three header packets.
+    fn vorbis(headers: &[Vec<u8>], sample_rate: u32, channels: u16) -> Result<Self, String> {
+        let mut codecs = rff_codec::CodecRegistry::new();
+        rff_codec_vorbis::register(&mut codecs);
+        let mut dec = codecs.find_decoder(rff_core::CodecId::Vorbis).map_err(|e| e.to_string())?;
+        // The headers packed as rff's demuxers pack them: u32 LE length, then the bytes, each.
+        let mut extradata = Vec::new();
+        for h in headers {
+            extradata.extend_from_slice(&u32::try_from(h.len()).map_err(|_| "vorbis: header too long".to_string())?.to_le_bytes());
+            extradata.extend_from_slice(h);
+        }
+        let params = rff_codec::CodecParams { codec_id: rff_core::CodecId::Vorbis, sample_rate, channels, extradata, ..Default::default() };
+        dec.configure(&params).map_err(|e| e.to_string())?;
+        Ok(PacketDecoder::Vorbis(dec))
+    }
+
+    /// Decode a packet that may carry an end position (Ogg's granule) and end-of-stream flag.
+    fn decode_packet(&mut self, packet: &rff_core::Packet, sink: &mut Sink) {
+        let PacketDecoder::Vorbis(dec) = self else {
+            self.decode(&packet.data, sink);
+            return;
+        };
+        if let Err(e) = dec.send_packet(packet) {
+            sink.packet_error(format!("vorbis: {e}"));
+            return;
+        }
+        while let Ok(rff_core::Frame::Audio(a)) = dec.receive_frame() {
+            let Some(plane) = a.planes.first().filter(|_| a.format == rff_core::SampleFormat::F32) else { continue };
+            let samples: Vec<f32> = plane.as_chunks::<4>().0.iter().map(|&x| f32::from_le_bytes(x)).collect();
+            sink.interleaved(&samples, usize::from(a.channels), a.sample_rate);
+        }
+    }
+
     fn decode(&mut self, data: &[u8], sink: &mut Sink) {
         match self {
+            PacketDecoder::Vorbis(_) => self.decode_packet(&rff_core::Packet::from_data(0, data.to_vec()), sink),
             PacketDecoder::Aac(dec) => match dec.decode(data, None) {
                 Ok(f) => sink.interleaved(&f.samples, usize::from(f.channels), f.sample_rate),
                 Err(rusty_aac::Error::Again) => {}
@@ -887,15 +946,129 @@ fn decode_mkv(b: &[u8]) -> Option<Result<Pcm, String>> {
         },
         Codec::Flac { private } => PacketDecoder::flac(private)?,
         Codec::Mp3 => PacketDecoder::Mp3(Box::default()),
+        Codec::Vorbis { headers } => match PacketDecoder::vorbis(headers, 0, 0) {
+            Ok(d) => d,
+            Err(e) => return Some(Err(e)),
+        },
         _ => return None,
     };
+    let vorbis = matches!(dec, PacketDecoder::Vorbis(_));
     let mut sink = Sink::new();
-    for i in 0..t.samples.len() {
+    // Frames the last packet decoded to, and that packet's DiscardPadding (Vorbis only).
+    let (mut last_frames, mut last_padding) = (0u64, None);
+    for (i, sample) in t.samples.iter().enumerate() {
         let Ok(p) = f.read_sample(b, ti, i) else { break };
+        let before = sink.frames();
         dec.decode(&p, &mut sink);
+        if vorbis {
+            last_frames = sink.frames().saturating_sub(before);
+            last_padding = mkv_discard_padding(b, sample.block_offset);
+        }
     }
     dec.flush(&mut sink);
+    // FFmpeg drops a Vorbis track's encoder padding, which Matroska records as the last block's
+    // DiscardPadding (deckcraft-matroska's sample index doesn't carry it, so it is read from the
+    // block); like FFmpeg, padding longer than that block's output is ignored.
+    if let Some(ns) = last_padding.filter(|&ns| ns > 0) {
+        let pad = ns_to_frames(ns, sink.rate);
+        if pad <= last_frames {
+            sink.drop_back(pad);
+        }
+    }
     Some(sink.finish())
+}
+
+/// Vorbis in Ogg: `None` unless the file holds a Vorbis stream (symphonia decodes the rest), an
+/// error (so symphonia reads it) when a page fails its CRC check.
+fn decode_ogg_vorbis(b: &[u8]) -> Option<Result<Pcm, String>> {
+    let file = deckcraft_ogg::open(b).ok()?;
+    let s = file.stream_of(deckcraft_ogg::Codec::Vorbis)?;
+    let stream = file.streams.get(s)?;
+    // deckcraft-ogg drops a page that fails its CRC; symphonia skips it the way FFmpeg does, so
+    // such a file is left to symphonia, as SoundCraft does (Remade-With-Rust/remade_ffmpeg_rs#58,
+    // #59). A page cut short by the end of the file is left out by both, as by FFmpeg.
+    if file.warnings.iter().any(|w| w.starts_with("bad CRC")) {
+        return Some(Err("ogg: a page fails its CRC check".into()));
+    }
+    let mut dec = match PacketDecoder::vorbis(&stream.headers, 0, 0) {
+        Ok(d) => d,
+        Err(e) => return Some(Err(e)),
+    };
+    let mut sink = Sink::new();
+    sink.expect(stream.last_granule.and_then(|g| u64::try_from(g).ok()), b.len());
+    for (i, p) in stream.packets.iter().enumerate() {
+        let Ok(data) = file.read_packet(b, s, i) else { break };
+        // As FFmpeg's Ogg reader (and rff-format-ogg) marks them: the packet completing a page
+        // carries the page's granule position, and the one completing the end-of-stream page
+        // ends the stream, which is where the decoder trims the encoder's end padding.
+        let mut packet = rff_core::Packet::from_data(0, data);
+        packet.end_position = p.granule;
+        packet.flags.end_of_stream = p.eos && p.granule.is_some();
+        dec.decode_packet(&packet, &mut sink);
+    }
+    Some(sink.finish())
+}
+
+/// The `DiscardPadding` (nanoseconds) of the Matroska block element at `at`, if it is a
+/// BlockGroup that has one.
+fn mkv_discard_padding(b: &[u8], at: u64) -> Option<i64> {
+    const BLOCK_GROUP: u64 = 0xA0;
+    const DISCARD_PADDING: u64 = 0x75A2;
+    let at = usize::try_from(at).ok()?;
+    let (id, size, body) = ebml_element(b, at)?;
+    if id != BLOCK_GROUP {
+        return None;
+    }
+    let end = usize::try_from(size).ok().and_then(|n| body.checked_add(n))?.min(b.len());
+    let mut pos = body;
+    while pos < end {
+        let (id, size, child) = ebml_element(b, pos)?;
+        let child_end = usize::try_from(size).ok().and_then(|n| child.checked_add(n)).filter(|&e| e <= end)?;
+        if id == DISCARD_PADDING {
+            return Some(ebml_int(b.get(child..child_end)?));
+        }
+        pos = child_end;
+    }
+    None
+}
+
+/// The EBML element at `pos`: its ID, its size (`u64::MAX` when unknown) and where its body starts.
+fn ebml_element(b: &[u8], pos: usize) -> Option<(u64, u64, usize)> {
+    let (id, n) = ebml_vint(b, pos, true)?;
+    let (size, m) = ebml_vint(b, pos.checked_add(n)?, false)?;
+    Some((id, size, pos + n + m))
+}
+
+/// An EBML variable-length integer at `pos` and its length: an ID keeps its length marker, a size
+/// doesn't, and a size of all ones (unknown) reads as `u64::MAX`.
+fn ebml_vint(b: &[u8], pos: usize, id: bool) -> Option<(u64, usize)> {
+    let first = *b.get(pos)?;
+    let len = first.leading_zeros() as usize + 1;
+    let bytes = b.get(pos..pos.checked_add(len)?).filter(|_| len <= 8)?;
+    let raw = bytes.iter().fold(0u64, |v, &x| v << 8 | u64::from(x));
+    if id {
+        return Some((raw, len));
+    }
+    let marker = 1u64 << (7 * len);
+    let value = raw & (marker - 1);
+    Some((if value == marker - 1 { u64::MAX } else { value }, len))
+}
+
+/// A big-endian signed EBML integer body (0 for an empty one).
+fn ebml_int(b: &[u8]) -> i64 {
+    let n = b.len().min(8);
+    if n == 0 {
+        return 0;
+    }
+    let raw = b.iter().take(n).fold(0u64, |v, &x| v << 8 | u64::from(x));
+    let shift = 64 - 8 * n as u32;
+    ((raw << shift) as i64) >> shift
+}
+
+/// Nanoseconds to frames at `rate`, rounded to the nearest (FFmpeg's `av_rescale_q`).
+fn ns_to_frames(ns: i64, rate: u32) -> u64 {
+    let frames = (i128::from(ns) * i128::from(rate) + 500_000_000) / 1_000_000_000;
+    u64::try_from(frames).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------------------------

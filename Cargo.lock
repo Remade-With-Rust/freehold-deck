@@ -1067,6 +1067,7 @@ dependencies = [
  "log",
  "rff-codec",
  "rff-codec-pcm",
+ "rff-codec-vorbis",
  "rff-core",
  "rff-format",
  "rff-format-wav",
@@ -3716,46 +3717,57 @@ dependencies = [
 
 [[package]]
 name = "rff-codec"
-version = "0.2.4"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed5e4d6500121bb1dd3d3b19623a236253f59980365bfda5ec86c3213d59a0e3"
+checksum = "c14e4a3334bd3ab8cd6459ff40f0eda52bc6776e27cf2c376323c04ccc3a489e"
 dependencies = [
  "rff-core",
 ]
 
 [[package]]
 name = "rff-codec-pcm"
-version = "0.2.4"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15d14623ec5974d636be4f8574f09d187c9527f3031eda763295b17a671a05ce"
+checksum = "800807262614a4b9fcca5e3169b35714e8c9c946b0b387cd4abcbd4210818132"
 dependencies = [
  "rff-codec",
  "rff-core",
 ]
 
 [[package]]
-name = "rff-core"
-version = "0.2.4"
+name = "rff-codec-vorbis"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "868b8d79b0819bfa63277238ca968373ebebc06637c64abafc58a7e0502ee7fb"
+checksum = "b1607b0633c020a341ff3fcc3b839df8d37b70526a91dafdfbf1d718a554a45a"
+dependencies = [
+ "rff-codec",
+ "rff-core",
+ "rusty_vorbis",
+]
+
+[[package]]
+name = "rff-core"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7fb5340af198600e5b8d56f83f879fa3b788cf9f38b87fbf235ec8672880ea0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "rff-format"
-version = "0.2.4"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c32f9ba14e6304d258a42d94e8794bcedf804e5d1d0827c0d598f411e421e30c"
+checksum = "25602a530787d73cfa3f4b72a2a44a408c42bd6511d88ebe8d3771265d709204"
 dependencies = [
  "rff-core",
 ]
 
 [[package]]
 name = "rff-format-wav"
-version = "0.2.4"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e15b1fd533582c0a3d88a68a9a9f00a9f8ab25a3622294ea952507d3921ea4f6"
+checksum = "9f4c5e8a07dcf7dd5553115f45ed75da3cb738394fe7d301dfd3a9007b25ddde"
 dependencies = [
  "rff-core",
  "rff-format",
@@ -3938,6 +3950,12 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "simd-adler32",
 ]
+
+[[package]]
+name = "rusty_vorbis"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "99b79a70d038e0cecf397375b4320258c77d037c64c2b538d64a1d27f1b3e8bc"
 
 [[package]]
 name = "rusty_webp"

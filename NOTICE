@@ -67,8 +67,8 @@ list (author, source, license) is in ATTRIBUTION.md.
 
 Code dependencies
 
-- symphonia (audio decoding for Vorbis, ALAC, AIFF, CAF, MP1/MP2 and the WAV codecs the
-  Remade With Rust decoders don't cover, and as their fallback) is used unmodified under the
+- symphonia (audio decoding for ALAC, AIFF, CAF, MP1/MP2 and the WAV codecs the Remade With
+  Rust decoders don't cover, and as their fallback) is used unmodified under the
   Mozilla Public License 2.0; its source is available at https://github.com/pdeljanov/Symphonia.
 - The H.264, HEVC, VP9, AV1, Opus, MP4, Matroska and Ogg crates under crates/ are ported from
   FilmCraft (same owner, MIT OR Apache-2.0).
