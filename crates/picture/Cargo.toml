@@ -3,7 +3,7 @@ name = "deckcraft-picture"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "DeckCraft pictures: PNG, GIF and WebP read and written with the Remade With Rust codecs (rusty_png, rusty_gif, rusty_webp); JPEG, BMP and TIFF through image"
+description = "DeckCraft pictures: PNG, JPEG, GIF and WebP read and written with the Remade With Rust codecs (rusty_png, rusty_jpeg, rusty_gif, rusty_webp); BMP and TIFF through image"
 
 [lints]
 workspace = true
@@ -11,5 +11,6 @@ workspace = true
 [dependencies]
 image = { workspace = true }
 rusty_png = { workspace = true }
+rusty_jpeg = { workspace = true }
 rusty_gif = { workspace = true }
 rusty_webp = { workspace = true }

@@ -126,17 +126,13 @@ impl Image {
     pub fn to_jpeg_at(&self, quality: u8, dpi: Option<f64>) -> Vec<u8> {
         let straight = self.to_straight();
         let rgb: Vec<u8> = straight.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
-        let Some(img) = image::RgbImage::from_raw(self.width, self.height, rgb) else { return Vec::new() };
-        let mut buf = Vec::new();
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality.clamp(1, 100));
-        if let Some(d) = dpi.and_then(dpi_u16) {
-            enc.set_pixel_density(image::codecs::jpeg::PixelDensity::dpi(d));
+        match deckcraft_picture::encode_jpeg_rgb8(self.width, self.height, &rgb, quality, dpi.and_then(dpi_u16)) {
+            Ok(buf) => buf,
+            Err(e) => {
+                log::error!("JPEG encode: {e}");
+                Vec::new()
+            }
         }
-        if let Err(e) = img.write_with_encoder(enc) {
-            log::error!("JPEG encode: {e}");
-            return Vec::new();
-        }
-        buf
     }
     /// Pixel at (x, y) as straight RGBA.
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {

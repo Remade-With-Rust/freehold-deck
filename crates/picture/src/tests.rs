@@ -162,6 +162,51 @@ fn gif_writer_writes_frames_that_read_back() {
 }
 
 #[test]
+fn jpeg_round_trips_and_a_missing_end_marker_still_opens() {
+    let rgb = image::RgbImage::from_fn(40, 24, |x, y| Rgb([(x * 6) as u8, (y * 10) as u8, 128]));
+    let jpeg = encode_jpeg_rgb8(40, 24, rgb.as_raw(), 92, Some(144)).unwrap();
+    assert_eq!(dimensions(&jpeg), Some((40, 24)));
+    // JFIF density: units 1 (dots per inch), 144 × 144.
+    let app0 = jpeg.windows(5).position(|w| w == b"JFIF\0").unwrap();
+    assert_eq!(&jpeg[app0 + 7..app0 + 12], &[1, 0, 144, 0, 144]);
+    let back = load(&jpeg).unwrap();
+    assert_eq!((back.color(), back.width(), back.height()), (image::ColorType::Rgb8, 40, 24));
+    let worst = back.as_bytes().iter().zip(rgb.as_raw()).map(|(&a, &b)| a.abs_diff(b)).max().unwrap();
+    assert!(worst <= 12, "{worst}");
+    // Without its end-of-image marker the picture decodes to the same pixels.
+    assert_eq!(load(&jpeg[..jpeg.len() - 2]).unwrap(), back);
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(39);
+    assert!(decode(&jpeg, &limits).is_err());
+    assert!(encode_jpeg_rgb8(70_000, 1, &[0; 210_000], 80, None).is_err());
+    assert!(encode_jpeg_rgb8(4, 4, &[0; 47], 80, None).is_err());
+    assert!(load(b"\xFF\xD8\xFF\xD9").is_err());
+}
+
+#[test]
+fn a_jpeg_with_damaged_data_still_opens() {
+    let rgb = image::RgbImage::from_fn(64, 48, |x, y| Rgb([((x * 37) ^ (y * 11)) as u8, (y * 29) as u8, (x * y) as u8]));
+    let jpeg = encode_jpeg_rgb8(64, 48, rgb.as_raw(), 85, None).unwrap();
+    // Flip a bit in the entropy-coded data until rusty_jpeg refuses the file.
+    let sos = jpeg.windows(2).position(|w| w == [0xFF, 0xDA]).unwrap();
+    let damaged = (sos + 20..jpeg.len() - 2)
+        .map(|i| {
+            let mut d = jpeg.clone();
+            d[i] ^= 0x10;
+            d
+        })
+        .find(|d| rusty_jpeg::decode::Decoder::new(&d[..]).decode().is_err())
+        .unwrap();
+    // zune-jpeg (through image) still shows it, as before.
+    let img = load(&damaged).unwrap();
+    assert_eq!((img.width(), img.height()), (64, 48));
+    // A size limit is not bypassed by that fallback.
+    let mut limits = Limits::default();
+    limits.max_image_height = Some(47);
+    assert!(decode(&damaged, &limits).is_err());
+}
+
+#[test]
 fn webp_lossless_round_trips() {
     let src = rgba(19, 7);
     let mut webp = Vec::new();

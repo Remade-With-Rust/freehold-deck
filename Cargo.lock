@@ -1132,6 +1132,7 @@ version = "0.9.0"
 dependencies = [
  "image",
  "rusty_gif",
+ "rusty_jpeg",
  "rusty_png",
  "rusty_webp",
 ]
@@ -3893,6 +3894,12 @@ checksum = "393cffe2139880b3c292734369304553fcb7ebcf0621d3af43f99278fd549a29"
 dependencies = [
  "weezl",
 ]
+
+[[package]]
+name = "rusty_jpeg"
+version = "0.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03629dcbe762841b2de7fb581d03555b6dc21e7b844d87caaf909310a7a08fea"
 
 [[package]]
 name = "rusty_json_turbo"

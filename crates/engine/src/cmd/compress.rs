@@ -100,7 +100,8 @@ fn pack(data: &[u8], crop: [f64; 4], w_pt: f64, h_pt: f64, ppi: f64, delete_crop
     let mut out = std::io::Cursor::new(Vec::new());
     let content_type = if format == F::Jpeg && !alpha {
         let rgb = img.to_rgb8();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85).encode_image(&rgb).ok()?;
+        let jpeg = deckcraft_picture::encode_jpeg_rgb8(rgb.width(), rgb.height(), rgb.as_raw(), 85, None).ok()?;
+        out.get_mut().extend_from_slice(&jpeg);
         "image/jpeg"
     } else {
         deckcraft_picture::write_png_to(img, &mut out).ok()?;
