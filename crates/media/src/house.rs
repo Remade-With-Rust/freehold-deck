@@ -273,17 +273,6 @@ impl Sink {
         }
     }
 
-    /// Frames kept so far.
-    fn frames(&self) -> u64 {
-        (self.out.len() / self.channels.max(1)) as u64
-    }
-
-    /// Drop the last `n` frames kept.
-    fn drop_back(&mut self, n: u64) {
-        let n = usize::try_from(n.min(self.frames())).unwrap_or(0);
-        self.out.truncate(self.out.len() - n * self.channels.max(1));
-    }
-
     fn finish(self) -> Result<Pcm, String> {
         if self.errors > 0 {
             return Err(format!("{} damaged packet(s), the last: {}", self.errors, self.last_error));
@@ -954,27 +943,23 @@ fn decode_mkv(b: &[u8]) -> Option<Result<Pcm, String>> {
     };
     let vorbis = matches!(dec, PacketDecoder::Vorbis(_));
     let mut sink = Sink::new();
-    // Frames the last packet decoded to, and that packet's DiscardPadding (Vorbis only).
-    let (mut last_frames, mut last_padding) = (0u64, None);
+    let last = t.samples.len().saturating_sub(1);
     for (i, sample) in t.samples.iter().enumerate() {
         let Ok(p) = f.read_sample(b, ti, i) else { break };
-        let before = sink.frames();
-        dec.decode(&p, &mut sink);
-        if vorbis {
-            last_frames = sink.frames().saturating_sub(before);
-            last_padding = mkv_discard_padding(b, sample.block_offset);
+        if vorbis && i == last {
+            // FFmpeg drops a Vorbis track's encoder padding, which Matroska records as the last
+            // block's DiscardPadding. deckcraft-matroska's sample index doesn't carry it, so it is
+            // read from the block and handed to rff-codec-vorbis on the packet, which drops it
+            // when it fits in that packet's output and ignores it otherwise, as FFmpeg does.
+            let mut packet = rff_core::Packet::from_data(0, p);
+            let pad = mkv_discard_padding(b, sample.block_offset).filter(|&ns| ns > 0).map_or(0, |ns| ns_to_frames(ns, sink.rate));
+            packet.discard_padding = u32::try_from(pad).unwrap_or(u32::MAX);
+            dec.decode_packet(&packet, &mut sink);
+        } else {
+            dec.decode(&p, &mut sink);
         }
     }
     dec.flush(&mut sink);
-    // FFmpeg drops a Vorbis track's encoder padding, which Matroska records as the last block's
-    // DiscardPadding (deckcraft-matroska's sample index doesn't carry it, so it is read from the
-    // block); like FFmpeg, padding longer than that block's output is ignored.
-    if let Some(ns) = last_padding.filter(|&ns| ns > 0) {
-        let pad = ns_to_frames(ns, sink.rate);
-        if pad <= last_frames {
-            sink.drop_back(pad);
-        }
-    }
     Some(sink.finish())
 }
 

@@ -3717,18 +3717,18 @@ dependencies = [
 
 [[package]]
 name = "rff-codec"
-version = "0.3.1"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c14e4a3334bd3ab8cd6459ff40f0eda52bc6776e27cf2c376323c04ccc3a489e"
+checksum = "fe8ca1e3f2ca230bf5362fccf6ed8b71115e90c59424c31bc092ec2249188c20"
 dependencies = [
  "rff-core",
 ]
 
 [[package]]
 name = "rff-codec-pcm"
-version = "0.3.1"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "800807262614a4b9fcca5e3169b35714e8c9c946b0b387cd4abcbd4210818132"
+checksum = "38590f9304227853768f7d9bdf9e1e6f5cfb8fc63e1a93587d39ca9900933791"
 dependencies = [
  "rff-codec",
  "rff-core",
@@ -3736,9 +3736,9 @@ dependencies = [
 
 [[package]]
 name = "rff-codec-vorbis"
-version = "0.3.1"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1607b0633c020a341ff3fcc3b839df8d37b70526a91dafdfbf1d718a554a45a"
+checksum = "540bbf2a6e153dd923c7e2552b5a6f861093437cdf7c1798a7df72f27a103bd5"
 dependencies = [
  "rff-codec",
  "rff-core",
@@ -3747,27 +3747,27 @@ dependencies = [
 
 [[package]]
 name = "rff-core"
-version = "0.3.1"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7fb5340af198600e5b8d56f83f879fa3b788cf9f38b87fbf235ec8672880ea0"
+checksum = "8b7a08d24cb4d86aa847c7cf0249085a7a01e8d2f597e9cc4d7898b535bdd1ac"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "rff-format"
-version = "0.3.1"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25602a530787d73cfa3f4b72a2a44a408c42bd6511d88ebe8d3771265d709204"
+checksum = "17dc13d2aa5c0213be3fa6f3009c6dfad6b76b3543aa639c04bf53cf8f290108"
 dependencies = [
  "rff-core",
 ]
 
 [[package]]
 name = "rff-format-wav"
-version = "0.3.1"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f4c5e8a07dcf7dd5553115f45ed75da3cb738394fe7d301dfd3a9007b25ddde"
+checksum = "a957f1238d37eb122af47eeef40cd3864e8c044cffd4f6021a6dc34bed68d5a4"
 dependencies = [
  "rff-core",
  "rff-format",
