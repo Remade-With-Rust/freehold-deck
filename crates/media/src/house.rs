@@ -293,12 +293,13 @@ fn decode_flac(data: &[u8]) -> Result<Pcm, String> {
     let mut dec = rusty_flac::Decoder::new(data).map_err(|e| e.to_string())?;
     let info = dec.streaminfo().clone();
     sink.expect((info.total_samples > 0).then_some(info.total_samples), data.len());
-    let scale = flac_scale(info.bits_per_sample);
-    let mut chans: Vec<Vec<i32>> = vec![Vec::new(); info.channels as usize];
+    let channels = info.channels as usize;
+    // rusty_flac interleaves and scales to f32 itself, as `Sink::planar` does (x / 2^(bits - 1)).
+    let mut frame: Vec<f32> = Vec::new();
     loop {
-        chans.iter_mut().for_each(Vec::clear);
-        match dec.next_frame(&mut chans) {
-            Ok(Some(n)) => sink.planar(&chans, n, info.sample_rate, scale),
+        frame.clear();
+        match dec.next_frame_interleaved::<f32>(&mut frame) {
+            Ok(Some(_)) => sink.interleaved(&frame, channels, info.sample_rate),
             Ok(None) => break,
             Err(e) if sink.rate == 0 => return Err(e.to_string()),
             Err(e) => {

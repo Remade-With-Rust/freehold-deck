@@ -80,7 +80,7 @@ rusty_webp = "0.1.3"
 # keeps what these don't cover. The rff-* crates move together (0.4 added `Packet::discard_padding`).
 rusty_mp3 = "1.0.5"
 rusty_aac = "2.0"
-rusty_flac = "0.2.1"
+rusty_flac = "0.2.2"
 rusty_esp_audio-core = "0.1.2"
 rff-core = "0.4.0"
 rff-codec = "0.4.0"
