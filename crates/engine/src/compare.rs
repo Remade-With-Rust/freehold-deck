@@ -541,7 +541,7 @@ mod tests {
         let n = s.doc().unwrap().doc.slides.len();
         let orig = s.execute("file.saveBytes", &json!({})).unwrap()["data"].as_str().unwrap().to_string();
         // Make the revision in a second document.
-        s.execute("file.openBytes", &json!({"name": "rev.deckcraft", "data": orig})).unwrap();
+        s.execute("file.openBytes", &json!({"name": "rev.free-deck", "data": orig})).unwrap();
         let first = s.doc().unwrap().doc.slides[0].shapes.iter().find(|x| x.text.is_some()).unwrap().id.0;
         s.execute("edit.select", &json!({"ids": [first]})).unwrap();
         s.execute("text.edit", &json!({"id": first})).unwrap();
@@ -567,7 +567,7 @@ mod tests {
     #[test]
     fn lists_inserted_deleted_and_changed_slides() {
         let (mut s, rev, n) = decks();
-        let v = s.execute("review.compare", &json!({"name": "rev.deckcraft", "data": rev})).unwrap();
+        let v = s.execute("review.compare", &json!({"name": "rev.free-deck", "data": rev})).unwrap();
         let k = kinds(&v);
         assert!(k.contains(&"deleted".into()) && k.contains(&"inserted".into()) && k.contains(&"changed".into()), "{v}");
         let ch = &v["changes"].as_array().unwrap()[0];
@@ -672,7 +672,7 @@ mod tests {
         }
         let before = s.execute("file.saveBytes", &json!({})).unwrap()["data"].as_str().unwrap().to_string();
         s.execute("slide.reset", &json!({"index": 1})).unwrap();
-        let v = s.execute("review.compare", &json!({"name": "before.deckcraft", "data": before})).unwrap();
+        let v = s.execute("review.compare", &json!({"name": "before.free-deck", "data": before})).unwrap();
         assert!(!v.to_string().contains("rotated"), "{v}");
     }
 
@@ -684,7 +684,7 @@ mod tests {
         let before = s.execute("file.saveBytes", &json!({})).unwrap()["data"].as_str().unwrap().to_string();
         s.execute("shape.move", &json!({"ids": [id], "dx": 40, "dy": 0})).unwrap();
         s.execute("shape.rotate", &json!({"ids": [id], "deg": 30})).unwrap();
-        let v = s.execute("review.compare", &json!({"name": "before.deckcraft", "data": before})).unwrap().to_string();
+        let v = s.execute("review.compare", &json!({"name": "before.free-deck", "data": before})).unwrap().to_string();
         assert!(v.contains("moved") && v.contains("rotated"), "{v}");
     }
 
@@ -699,7 +699,7 @@ mod tests {
         let doc = std::sync::Arc::make_mut(&mut st.doc);
         let sl = std::sync::Arc::make_mut(&mut doc.slides[0]);
         sl.shapes.iter_mut().find(|x| x.id.0 as u64 == id).unwrap().descr = "A red box".into();
-        let v = s.execute("review.compare", &json!({"name": "before.deckcraft", "data": before})).unwrap().to_string();
+        let v = s.execute("review.compare", &json!({"name": "before.free-deck", "data": before})).unwrap().to_string();
         assert!(v.contains("flipped") && v.contains("properties"), "{v}");
     }
 
@@ -711,7 +711,7 @@ mod tests {
         let before = s.execute("file.saveBytes", &json!({})).unwrap()["data"].as_str().unwrap().to_string();
         s.execute("shape.flip", &json!({"ids": [id]})).unwrap();
         s.execute("shape.change", &json!({"ids": [id], "preset": "ellipse"})).unwrap();
-        let v = s.execute("review.compare", &json!({"name": "before.deckcraft", "data": before})).unwrap().to_string();
+        let v = s.execute("review.compare", &json!({"name": "before.free-deck", "data": before})).unwrap().to_string();
         assert!(v.contains("flipped") && v.contains("shape\""), "{v}");
     }
 
@@ -739,7 +739,7 @@ mod tests {
         let t = sl.shapes.iter_mut().find(|x| title(x)).unwrap();
         x.rot = 0.0;
         t.xfrm = Some(x);
-        let v = s.execute("review.compare", &json!({"name": "before.deckcraft", "data": before})).unwrap();
+        let v = s.execute("review.compare", &json!({"name": "before.free-deck", "data": before})).unwrap();
         assert!(v.to_string().contains("rotated"), "{v}");
     }
 
@@ -761,20 +761,20 @@ mod tests {
         let mut x = ph.xfrm.unwrap();
         x.rot = 30.0;
         ph.xfrm = Some(x);
-        let v = s.execute("review.compare", &json!({"name": "file.deckcraft", "data": file})).unwrap();
+        let v = s.execute("review.compare", &json!({"name": "file.free-deck", "data": file})).unwrap();
         assert!(v.to_string().contains("rotated"), "{v}");
         s.execute("review.accept", &json!({"all": true})).unwrap();
         let st = s.doc().unwrap();
         let t = st.doc.slides[1].shapes.iter().find(|x| title(x)).unwrap();
         assert_eq!(t.xfrm.map(|x| x.rot), Some(0.0), "the file's box is stored: {:?}", t.xfrm);
-        let v = s.execute("review.compare", &json!({"name": "file.deckcraft", "data": file})).unwrap();
+        let v = s.execute("review.compare", &json!({"name": "file.free-deck", "data": file})).unwrap();
         assert!(v["changes"].as_array().is_some_and(|c| c.is_empty()), "nothing left to accept: {v}");
     }
 
     #[test]
     fn each_change_says_which_side_it_is_on() {
         let (mut s, rev, _) = decks();
-        let v = s.execute("review.compare", &json!({"name": "rev.deckcraft", "data": rev})).unwrap();
+        let v = s.execute("review.compare", &json!({"name": "rev.free-deck", "data": rev})).unwrap();
         for c in v["changes"].as_array().unwrap() {
             assert_eq!(c["number"].as_u64().unwrap(), c["slide"].as_u64().unwrap() + 1, "{c}");
             match c["kind"].as_str().unwrap() {
@@ -792,7 +792,7 @@ mod tests {
     #[test]
     fn accept_one_then_all_makes_the_decks_equal_and_undoes() {
         let (mut s, rev, n) = decks();
-        s.execute("review.compare", &json!({"name": "rev.deckcraft", "data": rev})).unwrap();
+        s.execute("review.compare", &json!({"name": "rev.free-deck", "data": rev})).unwrap();
         let before = s.execute("review.revisions", &json!({})).unwrap()["changes"].as_array().unwrap().len();
         s.execute("review.accept", &json!({"index": 0})).unwrap();
         let after = s.execute("review.revisions", &json!({})).unwrap()["changes"].as_array().unwrap().len();
@@ -814,7 +814,7 @@ mod tests {
     #[test]
     fn reject_keeps_the_open_deck_and_accept_all_skips_rejected_revisions() {
         let (mut s, rev, n) = decks();
-        s.execute("review.compare", &json!({"name": "rev.deckcraft", "data": rev})).unwrap();
+        s.execute("review.compare", &json!({"name": "rev.free-deck", "data": rev})).unwrap();
         let before = s.execute("review.revisions", &json!({})).unwrap()["changes"].as_array().unwrap().clone();
         let ins = before.iter().position(|c| c["kind"] == "inserted").unwrap();
         let doc = s.doc().unwrap().doc.clone();
@@ -847,7 +847,7 @@ mod tests {
     #[test]
     fn rejecting_one_revision_keeps_the_others_in_order() {
         let (mut s, rev, _) = decks();
-        s.execute("review.compare", &json!({"name": "rev.deckcraft", "data": rev})).unwrap();
+        s.execute("review.compare", &json!({"name": "rev.free-deck", "data": rev})).unwrap();
         let before = s.execute("review.revisions", &json!({})).unwrap()["changes"].as_array().unwrap().clone();
         assert!(s.execute("review.reject", &json!({"index": before.len()})).is_err());
         s.execute("review.reject", &json!({"index": 0})).unwrap();
