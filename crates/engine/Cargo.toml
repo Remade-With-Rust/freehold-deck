@@ -27,6 +27,7 @@ log = { workspace = true }
 image = { workspace = true }
 # Pictures: PNG, GIF and WebP through the Remade With Rust codecs (crates/picture).
 deckcraft-picture = { workspace = true }
+chrono = { workspace = true }
 
 [dev-dependencies]
 deckcraft-anim = { workspace = true }
