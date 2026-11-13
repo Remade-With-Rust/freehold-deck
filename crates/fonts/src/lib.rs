@@ -170,3 +170,37 @@ pub fn first_glyph(face: &FontFace, chars: &[char]) -> u32 {
 
 #[cfg(test)]
 mod tests;
+
+/// Freehold: what to call with a character no loaded face covers. The web build points it at the
+/// font pack, which fetches that script's faces; set once, never on the desktop.
+static MISSING_HOOK: std::sync::OnceLock<fn(char)> = std::sync::OnceLock::new();
+
+/// Freehold: see `MISSING_HOOK`.
+pub fn set_missing_hook(hook: fn(char)) {
+    let _ = MISSING_HOOK.set(hook);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn note_missing(c: char) {
+    if let Some(hook) = MISSING_HOOK.get() {
+        hook(c);
+    }
+}
+
+#[cfg(test)]
+mod freehold_hook_tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static SEEN: AtomicU32 = AtomicU32::new(0);
+
+    fn record(c: char) {
+        SEEN.store(c as u32, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn a_missing_character_reaches_the_hook() {
+        super::set_missing_hook(record);
+        super::note_missing('\u{0905}');
+        assert_eq!(SEEN.load(Ordering::SeqCst), 0x0905);
+    }
+}

@@ -1,0 +1,152 @@
+# Written by brandkit, from Sound's: upstream Deck has none.
+# cargo-deny policy (M0.4). Run with `cargo xtask deny`; part of `cargo xtask ci`.
+# Code dependencies follow the same rule as assets (AGENTS.md): permissive licences only.
+# Copyleft (GPL, AGPL, LGPL) is never linked; such tools run only as external oracle processes.
+
+[graph]
+all-features = true
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "BSL-1.0",
+    "CC0-1.0",
+    # rusty_jpeg: "(MIT OR Apache-2.0) AND IJG". The IJG licence requires an attribution line, which
+    # is in NOTICE.
+    "IJG",
+]
+
+# symphonia is MPL-2.0, file-level copyleft, and upstream Deck links it (crates/media). The house decoders
+# take the formats they cover; symphonia stays for what they don't (ALAC, AIFF, CAF, MP1/MP2 and the WAV
+# codecs the house router leaves to it) and as their fallback. NOTICE says where its source is. A named exception: no other MPL crate gets in.
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-bundle-flac"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-bundle-mp3"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-codec-aac"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-codec-adpcm"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-codec-alac"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-codec-pcm"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-codec-vorbis"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-utils-xiph"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-core"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-format-caf"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-format-isomp4"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-format-mkv"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-format-ogg"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-format-riff"
+
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "symphonia-metadata"
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# craft-libs comes from the Freehold branch by path, desktop and CLI alike.
+# rusty_json_turbo (Remade With Rust): the serde_json fork patched in for the whole graph.
+allow-git = [
+    # The reviewed egui 0.37 and winit 0.30.13 fork revisions (immutable pins in Cargo.toml).
+    "https://github.com/storytold/egui",
+    "https://github.com/storytold/winit",
+    "https://github.com/Remade-With-Rust/rusty_json_turbo",
+    # craft-web-host, for the web build only (apps/deckcraft-web), at the revision upstream pins. Not
+    # in the desktop app or the CLI; the web bridge is out of this round.
+    "https://github.com/storytold/craft-libs",
+]
+
+[advisories]
+yanked = "warn"
+ignore = [
+    # zvariant, zbus_names and zvariant_derive are unmaintained (no vulnerability, and no fixed
+    # release to move to). They reach the tree as the D-Bus stack behind `accesskit_unix` ->
+    # `atspi`, which is Linux accessibility only, 
+    # Revisit when the accesskit/zbus chain moves to a maintained successor.
+    { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained; Linux a11y stack via accesskit_unix" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained; Linux a11y stack via accesskit_unix" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; Linux a11y stack via accesskit_unix" },
+    # zip 3: all four are in ZipArchive::extract and ZipStreamReader::extract. Only Deck's own crates use
+    # zip 3, and they read entries into memory; nothing extracts (a `forbid` on `.extract(` guards it).
+    # zip 9 has the fix with a different API, which would conflict on every upstream merge.
+    { id = "RUSTSEC-2026-0367", reason = "zip extract only, never called" },
+    { id = "RUSTSEC-2026-0368", reason = "zip extract only, never called" },
+    { id = "RUSTSEC-2026-0369", reason = "zip extract only, never called" },
+    { id = "RUSTSEC-2026-0429", reason = "zip extract only, never called" },
+    # rustybuzz and ttf-parser shape text for PDF export inside krilla (vendored in craft-libs). Unmaintained,
+    # no flaw reported; moving krilla off them is craft-libs work.
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained, no flaw; krilla's PDF text shaping" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained, no flaw; through rustybuzz in krilla" },
+]
+
+# egui's default UI fonts (Ubuntu-Light, Hack, emoji-icon-font): font licences on the AGENTS.md
+# §1.2 allowlist, attributed in ATTRIBUTION.toml as dependency-bundled assets.
+[[licenses.exceptions]]
+crate = "epaint_default_fonts"
+allow = ["OFL-1.1", "Ubuntu-font-1.0"]
+
+
+# craft-update's TLS (ureq -> rustls-platform-verifier) carries this CA bundle, CDLA-Permissive-2.0 data.
+# The updater asks nobody in Freehold builds unless MATA names a release (craft-libs' Freehold seam).
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]

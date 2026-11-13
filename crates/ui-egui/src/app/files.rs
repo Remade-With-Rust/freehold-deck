@@ -74,7 +74,8 @@ fn purpose_of(purpose: &str) -> FilePurpose {
 }
 
 fn is_presentation_name(lower: &str) -> bool {
-    lower.ends_with(".deckcraft")
+    lower.ends_with(".free-deck")
+        || lower.ends_with(".deckcraft")
         || lower.ends_with(".slidecraft")
         || lower.ends_with(".pptx")
         || lower.ends_with(".potx")
@@ -123,7 +124,7 @@ fn command_for(purpose: FilePurpose, name: &str, bytes: &[u8]) -> Result<&'stati
         FilePurpose::Open => open_command(name),
         FilePurpose::Infer => infer_command(name, bytes),
     };
-    cmd.ok_or_else(|| format!("{name}: DeckCraft can't open this kind of file"))
+    cmd.ok_or_else(|| format!("{name}: Freehold Deck can't open this kind of file"))
 }
 
 impl SlideApp {
@@ -196,10 +197,10 @@ impl SlideApp {
             "pptx" => ("pptx", "pptx", false),
             "outline" | "txt" => ("txt", "outline", false),
             "rtf" => ("rtf", "rtf", false),
-            "deckcraft" => ("deckcraft", "deckcraft", false),
+            "free-deck" => ("free-deck", "free-deck", false),
             "gif" => ("gif", "gif", false),
             other => {
-                self.set_status(format!("DeckCraft can't export “{other}”"));
+                self.set_status(format!("Freehold Deck can't export “{other}”"));
                 return false;
             }
         };
@@ -265,6 +266,20 @@ impl SlideApp {
         if self.services.pick_save.is_none() {
             // Web: the browser hands the PDF to the user.
             let bytes = deckcraft_engine::cmd::file::pdf_bytes(&doc, &params);
+            if let Some(print) = self.services.print.as_mut() {
+                // Freehold: the page prints it from its own origin (`deckcraft:print`); it isn't a save.
+                return match bytes {
+                    Ok(bytes) => {
+                        print(&format!("{title}.pdf"), &bytes);
+                        self.set_status("Sent the presentation to print");
+                        true
+                    }
+                    Err(e) => {
+                        self.set_status(e.to_string());
+                        false
+                    }
+                };
+            }
             return self.download(&format!("{title}.pdf"), bytes);
         }
         let preview_path = match self.print_previews.create(&title) {
@@ -449,7 +464,7 @@ impl SlideApp {
 
     pub fn save_as_dialog(&mut self, format: &str) {
         let name = self.session.active().map(|d| d.title()).unwrap_or_else(|| "Presentation".into());
-        let ext = if format == "pptx" { "pptx" } else { "deckcraft" };
+        let ext = if format == "pptx" { "pptx" } else { "free-deck" };
         let suggested = format!("{name}.{ext}");
         if let Some(pick) = self.services.pick_save.as_mut() {
             if let Some(path) = pick(&suggested) {
@@ -499,7 +514,7 @@ impl SlideApp {
                 Err(e) => self.set_status(e.to_string()),
             }
         } else {
-            self.save_as_dialog("deckcraft");
+            self.save_as_dialog("free-deck");
         }
     }
 
@@ -514,12 +529,15 @@ impl SlideApp {
         use deckcraft_engine::cmd::file::{format_for_path, mark_saved, save_bytes};
         let Some(d) = self.session.active() else { return Err("no presentation is open".into()) };
         let own = d.path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|n| n.to_string_lossy().to_string());
+        let no_target = ext.is_none() && self.host_no_target.contains(&d.uid);
         let (name, save_as) = match (ext, own) {
-            (None, Some(own)) => (own, false),
-            (ext, _) => (format!("{}.{}", d.title(), ext.unwrap_or("deckcraft")), true),
+            (None, Some(own)) if !no_target => (own, false),
+            (None, Some(own)) => (own, true),
+            (ext, _) => (format!("{}.{}", d.title(), ext.unwrap_or("free-deck")), true),
         };
         let saved = save_bytes(&d.doc, format_for_path(&name)).map_err(|e| e.to_string()).and_then(|bytes| {
-            let host = self.services.host_save.as_mut().ok_or("no page to save to")?;
+            let host = if no_target { self.services.host_save_no_target.as_mut().or(self.services.host_save.as_mut()) } else { self.services.host_save.as_mut() };
+            let host = host.ok_or("no page to save to")?;
             host(&name, &bytes, save_as).map_err(|e| format!("Couldn't save {name}: {e}"))?;
             mark_saved(&mut self.session, Some(name.clone())).map_err(|e| e.to_string())
         });
@@ -596,7 +614,7 @@ impl SlideApp {
                 UiRequest::Message { text } => self.set_status(text),
                 UiRequest::PickFile { purpose } => {
                     if purpose == "saveAs" {
-                        self.save_as_dialog("deckcraft");
+                        self.save_as_dialog("free-deck");
                     }
                 }
                 UiRequest::Media { action, shape, ms } => {

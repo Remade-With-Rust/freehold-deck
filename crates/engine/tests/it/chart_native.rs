@@ -90,7 +90,7 @@ fn pptx_native_edit_save_reopen_keeps_chart_parts() {
     assert_eq!(kept.parts.len(), 2);
     s.execute("file.properties", &json!({"title":"Edited title"})).expect("edit command");
     for _ in 0..2 {
-        s = open(&save(&mut s, "deckcraft"), "owned.deckcraft");
+        s = open(&save(&mut s, "free-deck"), "owned.free-deck");
         let p = &s.doc().expect("doc").doc;
         assert_eq!(p.props.title, "Edited title");
         assert_eq!(chart(p).kept, kept);
@@ -116,7 +116,7 @@ fn pptx_native_edit_save_reopen_keeps_chart_parts() {
 #[test]
 fn editing_chart_after_native_reopen_does_not_export_a_stale_workbook() {
     let mut s = open(&source(), "owned.pptx");
-    s = open(&save(&mut s, "deckcraft"), "owned.deckcraft");
+    s = open(&save(&mut s, "free-deck"), "owned.free-deck");
     let doc = s.doc_mut().expect("doc");
     let p = Arc::make_mut(&mut doc.doc);
     let ShapeKind::Chart(c) = &mut Arc::make_mut(&mut p.slides[0]).shapes[0].kind else { panic!("chart") };

@@ -18,7 +18,7 @@ fn deck_bytes(titles: &[&str]) -> Vec<u8> {
     }
     // Drop the new deck's empty first slide, so slide `i` is `titles[i]`.
     s.execute("slide.delete", &json!({"index": 0})).unwrap();
-    deckcraft_engine::cmd::file::save_bytes(&s.doc().unwrap().doc, "deckcraft").unwrap()
+    deckcraft_engine::cmd::file::save_bytes(&s.doc().unwrap().doc, "free-deck").unwrap()
 }
 
 /// An app whose open dialog picks `src.deckcraft`, read from the shared `file` bytes.
@@ -27,7 +27,7 @@ fn harness(file: &Rc<RefCell<Vec<u8>>>) -> Harness<'static, SlideApp> {
     s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
     let f = Rc::clone(file);
     let services = Services {
-        pick_open: Some(Box::new(|_| Some("/tmp/src.deckcraft".to_string()))),
+        pick_open: Some(Box::new(|_| Some("/tmp/src.free-deck".to_string()))),
         read: Some(Box::new(move |_| Ok(f.borrow().clone()))),
         ..Services::default()
     };

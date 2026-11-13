@@ -62,6 +62,13 @@ pub struct Services {
     /// presentation is then that file, and the next Save goes to it. Exports and Print still go
     /// through `download`, which the host also points at the page: they are copies.
     pub host_save: Option<HostSaveFn>,
+    /// Freehold: where Save goes, instead of `host_save`, for a presentation whose file the page
+    /// sent but Save can't write back in its own format (`SlideApp::host_no_target`): the page
+    /// stores a new file (`reason: "no-target"`). Save As still goes to `host_save`.
+    pub host_save_no_target: Option<HostSaveFn>,
+    /// Freehold: the PDF File › Print made, `(name, bytes)`, for a page that prints it itself.
+    /// Without it, Print downloads the PDF on the web.
+    pub print: Option<DownloadFn>,
     pub inbox: Option<Inbox>,
     /// Image on the system clipboard (PNG bytes), when the host can read one.
     pub clipboard_image: Option<Box<dyn FnMut() -> Option<Vec<u8>>>>,
