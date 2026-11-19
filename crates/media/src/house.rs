@@ -1459,7 +1459,13 @@ pub(crate) fn decode_rff(bytes: &crate::Bytes) -> Result<Pcm, Refusal> {
     catch_unwind(AssertUnwindSafe(|| {
         let b: &[u8] = bytes;
         let name = rff_container(b).ok_or_else(|| Refusal::Unsupported("this audio format".into()))?;
-        let (mut demux, stream) = rff_open(bytes, name)?;
+        if name == "caf"
+            && let Some((start, end)) = caf_mpeg_data(b)
+        {
+            return decode_mpeg_frames(b.get(start..end).unwrap_or_default());
+        }
+        let compat = if name == "aiff" { aiff_compat(b).map(Arc::new) } else { None };
+        let (mut demux, stream) = rff_open(compat.as_ref().unwrap_or(bytes), name)?;
         let mut dec = rff_decoder(&stream)?;
         let mut sink = Sink::new();
         if name == "ogg" && stream.codec_id == rff_core::CodecId::Flac {
@@ -1502,6 +1508,74 @@ fn ogg_end_granule(b: &[u8]) -> Option<u64> {
     last.filter(|&(_, eos)| eos).map(|(g, _)| g)
 }
 
+/// MPEG audio frames back to back (a CAF data chunk), decoded whole with rusty_mp3, untrimmed, as
+/// symphonia read MPEG audio in CAF (`rff-format-caf` doesn't read it).
+fn decode_mpeg_frames(s: &[u8]) -> Result<Pcm, Refusal> {
+    let mut sink = Sink::new();
+    let mut dec = rusty_mp3::Mp3Decoder::new();
+    for chunk in s.chunks(64 * 1024) {
+        dec.push(chunk);
+        drain_mp3(&mut dec, &mut sink);
+    }
+    dec.flush();
+    drain_mp3(&mut dec, &mut sink);
+    sink.finish().map_err(Refusal::Corrupt)
+}
+
+/// The audio bytes of a CAF whose `desc` names MPEG audio (`.mp1`, `.mp2`, `.mp3`): the `data`
+/// chunk after its edit count, to the chunk's end (or the file's, for a size of -1).
+fn caf_mpeg_data(b: &[u8]) -> Option<(usize, usize)> {
+    if b.get(8..12) != Some(b"desc") || !matches!(b.get(28..32), Some(b".mp1" | b".mp2" | b".mp3")) {
+        return None;
+    }
+    let mut pos = 8usize;
+    while let (Some(kind), Some(size)) = (b.get(pos..pos + 4), b.get(pos + 4..pos + 12).map(|s| u64::from_be_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]))) {
+        let body = pos + 12;
+        if kind == b"data" {
+            let start = body.checked_add(4)?.min(b.len());
+            let end = if size == u64::MAX { b.len() } else { usize::try_from(size).ok().and_then(|n| body.checked_add(n)).map_or(b.len(), |e| e.min(b.len())) };
+            return Some((start, end.max(start)));
+        }
+        pos = usize::try_from(size).ok().and_then(|n| body.checked_add(n))?;
+    }
+    None
+}
+
+/// An AIFF-C whose compression type `rff-format-aiff` takes under another spelling, with that
+/// spelling: `none` and the upper-case forms symphonia accepted (`TWOS`, `SOWT`, `RAW `, `IN24`,
+/// `IN32`), and `23ni` (32-bit little-endian), which is `sowt` at 32 bits. `None` when the file
+/// needs nothing.
+fn aiff_compat(b: &[u8]) -> Option<Vec<u8>> {
+    if b.get(8..12) != Some(b"AIFC") {
+        return None;
+    }
+    let mut pos = 12usize;
+    while let (Some(kind), Some(len)) = (b.get(pos..pos + 4), be_u32(b, pos + 4)) {
+        if kind == b"COMM" {
+            // channels (2), frames (4), sample size (2), rate (10), then the compression type.
+            let at = pos + 8 + 18;
+            let tag: [u8; 4] = b.get(at..at + 4)?.try_into().ok()?;
+            let bits = be_u16(b, pos + 8 + 6)?;
+            let to: &[u8; 4] = match &tag {
+                b"none" => b"NONE",
+                b"TWOS" => b"twos",
+                b"SOWT" => b"sowt",
+                b"RAW " => b"raw ",
+                b"IN24" => b"in24",
+                b"IN32" => b"in32",
+                b"23ni" | b"23NI" if bits == 32 => b"sowt",
+                _ => return None,
+            };
+            let mut out = b.to_vec();
+            out.get_mut(at..at + 4)?.copy_from_slice(to);
+            return Some(out);
+        }
+        let len = usize::try_from(len).ok()?;
+        pos = pos.checked_add(8 + len + (len & 1))?;
+    }
+    None
+}
+
 /// The codec name symphonia gave a stream (what `probe::codec_label` maps).
 fn rff_codec_name(id: rff_core::CodecId) -> &'static str {
     use rff_core::CodecId;
@@ -1529,7 +1603,20 @@ fn rff_codec_name(id: rff_core::CodecId) -> &'static str {
 pub(crate) fn probe_rff(bytes: &crate::Bytes) -> Option<ProbeInfo> {
     catch_unwind(AssertUnwindSafe(|| {
         let name = rff_container(bytes)?;
-        let (_, s) = rff_open(bytes, name).ok()?;
+        if name == "caf"
+            && let Some((start, end)) = caf_mpeg_data(bytes)
+        {
+            let s = bytes.get(start..end)?;
+            let h = (0..s.len().min(1 << 20)).find_map(|p| mpeg_header(s.get(p..)?))?;
+            let name = match h.layer {
+                1 => "mp1",
+                2 => "mp2",
+                _ => "mp3",
+            };
+            return Some((name.to_string(), h.sample_rate, h.channels, None));
+        }
+        let compat = if name == "aiff" { aiff_compat(bytes).map(Arc::new) } else { None };
+        let (_, s) = rff_open(compat.as_ref().unwrap_or(bytes), name).ok()?;
         let rate = if s.codec_id == rff_core::CodecId::Opus { 48_000 } else { s.sample_rate };
         let frames = s.duration.filter(|_| s.time_base.num == 1 && u32::try_from(s.time_base.den).ok() == Some(rate)).and_then(|d| u64::try_from(d).ok());
         Some((rff_codec_name(s.codec_id).to_string(), rate, s.channels, frames))

@@ -426,3 +426,37 @@ fn g711_wide_wav_and_caf_decode_exactly() {
     let p = audio::decode(&caf).expect("CAF");
     assert_eq!((p.rate, p.channels, p.samples), (8_000, 1, vec![0.5, -0.25]));
 }
+
+/// symphonia read MPEG audio in CAF and AIFF-C spelt `none` / `23ni`; the rff readers don't, so
+/// house reads them itself (`house::caf_mpeg_data`, `house::aiff_compat`).
+#[test]
+fn mpeg_in_caf_and_aifc_spellings_decode() {
+    let mp3 = fixture("tone.mp3");
+    let mut caf = b"caff\0\x01\0\0desc".to_vec();
+    caf.extend_from_slice(&32i64.to_be_bytes());
+    caf.extend_from_slice(&44_100f64.to_be_bytes());
+    caf.extend_from_slice(b".mp3");
+    for v in [0u32, 0, 1152, 1, 0] {
+        caf.extend_from_slice(&v.to_be_bytes());
+    }
+    caf.extend_from_slice(b"data");
+    caf.extend_from_slice(&(-1i64).to_be_bytes());
+    caf.extend_from_slice(&[0; 4]);
+    caf.extend_from_slice(&mp3);
+    let p = audio::decode(&Arc::new(caf)).expect("MP3 in CAF");
+    assert_eq!((p.rate, p.channels), (44_100, 1));
+    assert!(p.frames() > 20_000, "{}", p.frames());
+    let aifc = |comp: &[u8; 4], bits: u16, data: &[u8]| {
+        let mut comm = [&1u16.to_be_bytes()[..], &2u32.to_be_bytes(), &bits.to_be_bytes()].concat();
+        comm.extend_from_slice(&[0x40, 0x0B, 0xFA, 0, 0, 0, 0, 0, 0, 0]);
+        comm.extend_from_slice(comp);
+        comm.extend_from_slice(&[0, 0]);
+        let ssnd = [&[0u8; 8][..], data].concat();
+        let body = [&b"AIFC"[..], b"COMM", &(comm.len() as u32).to_be_bytes(), &comm, b"SSND", &(ssnd.len() as u32).to_be_bytes(), &ssnd].concat();
+        Arc::new([&b"FORM"[..], &(body.len() as u32).to_be_bytes(), &body].concat())
+    };
+    let be16: Vec<u8> = [16_384i16, -8_192].iter().flat_map(|v| v.to_be_bytes()).collect();
+    assert_eq!(audio::decode(&aifc(b"none", 16, &be16)).expect("none").samples, vec![0.5, -0.25]);
+    let le32: Vec<u8> = [1i32 << 30, -(1 << 29)].iter().flat_map(|v| v.to_le_bytes()).collect();
+    assert_eq!(audio::decode(&aifc(b"23ni", 32, &le32)).expect("23ni").samples, vec![0.5, -0.25]);
+}
