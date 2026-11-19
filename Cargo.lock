@@ -781,12 +781,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "core_detect"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
-
-[[package]]
 name = "core_maths"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1197,16 +1191,21 @@ dependencies = [
  "deckcraft-vp9",
  "log",
  "rff-codec",
+ "rff-codec-alac",
  "rff-codec-pcm",
  "rff-codec-vorbis",
  "rff-core",
  "rff-format",
+ "rff-format-aiff",
+ "rff-format-caf",
+ "rff-format-mkv",
+ "rff-format-mp4",
+ "rff-format-ogg",
  "rff-format-wav",
  "rusty_aac",
  "rusty_esp_audio-core",
  "rusty_flac",
  "rusty_mp3",
- "symphonia",
  "thiserror 2.0.21",
 ]
 
@@ -1654,20 +1653,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "361a90feb7004eca4019fb28352a9465666b24f840f5c3cddf0ff13920590b89"
 
 [[package]]
-name = "encoding_rs"
-version = "0.8.42"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e985e0451871ad22fb8d2b6b076e2028a502a0d3950998c2c5c0a4f9b5d9679"
-dependencies = [
- "cfg-if",
- "core_detect",
- "multiversion_no_op",
- "rustversion",
- "scopeguard",
- "simdutf8",
-]
-
-[[package]]
 name = "endi"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1795,12 +1780,6 @@ dependencies = [
  "event-listener",
  "pin-project-lite",
 ]
-
-[[package]]
-name = "extended"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365"
 
 [[package]]
 name = "fastrand"
@@ -3011,12 +2990,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "multiversion_no_op"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
-
-[[package]]
 name = "naga"
 version = "30.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4089,18 +4062,28 @@ dependencies = [
 
 [[package]]
 name = "rff-codec"
-version = "0.4.3"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "90a025d6308ae359dc917da23bc94b50123f949a96871fbbbc7f96fd9734caee"
+checksum = "7b2eff78c0b7221487d8f9fb986a2d5cadd0652c957527356e51ce3e1e0ef6da"
 dependencies = [
  "rff-core",
 ]
 
 [[package]]
-name = "rff-codec-pcm"
-version = "0.4.3"
+name = "rff-codec-alac"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f0fc552d300fc171ec5516c95a5a51204b23ee24b908cdd1e33c9b30bc04d4a"
+checksum = "58bd55ef8c7c6ee80eddd57ac71356ee991a20f695b10c8156616253a041c379"
+dependencies = [
+ "rff-codec",
+ "rff-core",
+]
+
+[[package]]
+name = "rff-codec-pcm"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f77fc409ab1e946094d07808522b37a335d8ded0e9dc770571c708414689040c"
 dependencies = [
  "rff-codec",
  "rff-core",
@@ -4108,9 +4091,9 @@ dependencies = [
 
 [[package]]
 name = "rff-codec-vorbis"
-version = "0.4.3"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31f59e2b4fd6d68432be5111a54819d242e541ef321dcf4e5eeee725de2d6177"
+checksum = "b0a9a7eb01d3e9b59ec8743728d898b62b93f12eae1d30517d6b4743c221fa11"
 dependencies = [
  "rff-codec",
  "rff-core",
@@ -4119,31 +4102,89 @@ dependencies = [
 
 [[package]]
 name = "rff-core"
-version = "0.4.3"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee7ff98d65b493b650bd127beb4ab0476eb495b5a50e737952e050ccac6d07ef"
+checksum = "3168cf057685cbad6c25b9aac0c07219d1a5abae6775a19111eb435fd934349d"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "rff-format"
-version = "0.4.3"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3136c081ddf5bdb1a263f06fcc99756f93c51307d0da2c096f784d9322a3fcf"
+checksum = "d48fb1c69157de41cc052904c79ab7b8030c2251a56851a6b49274d03da35fc5"
 dependencies = [
  "rff-core",
 ]
 
 [[package]]
-name = "rff-format-wav"
-version = "0.4.3"
+name = "rff-format-aiff"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7892fd3863d9408f9dd22926b037a3a532bfaa62a2c7a7f839a39bf7f4f8988c"
+checksum = "57c72b9c4a1a905ddab57245643b6c2ab97cf3ad90736547023139a24fdfa750"
 dependencies = [
  "rff-core",
  "rff-format",
 ]
+
+[[package]]
+name = "rff-format-caf"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ff37e444e81f51acaf47fbc542c7cfcd4654087b536b011cce7285ec1b7e8840"
+dependencies = [
+ "rff-core",
+ "rff-format",
+]
+
+[[package]]
+name = "rff-format-mkv"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69a29ac9accfe71048fff40ad85146081aed05654f6435be9a0b8b30eb6819f7"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "rff-core",
+ "rff-format",
+ "rff-subtitle",
+]
+
+[[package]]
+name = "rff-format-mp4"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a3e5db00c0c6b61c52856cfa6ccdd398f3c8a73cbf7ab91ce80ef92a058ebb1"
+dependencies = [
+ "rff-core",
+ "rff-format",
+]
+
+[[package]]
+name = "rff-format-ogg"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d3d780b35423227080d8c58893f7bc0eab52163481fc5cd11abb0eaccce7856"
+dependencies = [
+ "rff-core",
+ "rff-format",
+]
+
+[[package]]
+name = "rff-format-wav"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b19b2375f4860a3c3609fb7f81b9059ba414662be96d8d50808593df17041492"
+dependencies = [
+ "rff-core",
+ "rff-format",
+]
+
+[[package]]
+name = "rff-subtitle"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5992fa1061ce4cf155b02fc857942fae50d950bdcfa1b65024b5ea30e4f5e441"
 
 [[package]]
 name = "ring"
@@ -4381,9 +4422,9 @@ source = "git+https://github.com/Remade-With-Rust/rusty_json_turbo?rev=fedea2aa8
 
 [[package]]
 name = "rusty_mp3"
-version = "1.0.5"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eda7c6c82285d2bc3f1e6aded40ca6f7572fe9eec77f18fb10efc1d03aed3877"
+checksum = "3e2d59abff1864e5486cd9121d542b0365af0c8d8f469b03c480a699a477b1ec"
 
 [[package]]
 name = "rusty_png"
@@ -4401,9 +4442,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_vorbis"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "99b79a70d038e0cecf397375b4320258c77d037c64c2b538d64a1d27f1b3e8bc"
+checksum = "2dbec5108c59f27b1bc752dee52c990065b9343cce1340120659339334dce4c4"
 
 [[package]]
 name = "rusty_webp"
@@ -4797,201 +4838,6 @@ name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
-
-[[package]]
-name = "symphonia"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5773a4c030a19d9bfaa090f49746ff35c75dfddfa700df7a5939d5e076a57039"
-dependencies = [
- "lazy_static",
- "symphonia-bundle-flac",
- "symphonia-bundle-mp3",
- "symphonia-codec-aac",
- "symphonia-codec-adpcm",
- "symphonia-codec-alac",
- "symphonia-codec-pcm",
- "symphonia-codec-vorbis",
- "symphonia-core",
- "symphonia-format-caf",
- "symphonia-format-isomp4",
- "symphonia-format-mkv",
- "symphonia-format-ogg",
- "symphonia-format-riff",
- "symphonia-metadata",
-]
-
-[[package]]
-name = "symphonia-bundle-flac"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c91565e180aea25d9b80a910c546802526ffd0072d0b8974e3ebe59b686c9976"
-dependencies = [
- "log",
- "symphonia-core",
- "symphonia-metadata",
- "symphonia-utils-xiph",
-]
-
-[[package]]
-name = "symphonia-bundle-mp3"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4872dd6bb56bf5eac799e3e957aa1981086c3e613b27e0ac23b176054f7c57ed"
-dependencies = [
- "lazy_static",
- "log",
- "symphonia-core",
- "symphonia-metadata",
-]
-
-[[package]]
-name = "symphonia-codec-aac"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c263845aa86881416849c1729a54c7f55164f8b96111dba59de46849e73a790"
-dependencies = [
- "lazy_static",
- "log",
- "symphonia-core",
-]
-
-[[package]]
-name = "symphonia-codec-adpcm"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2dddc50e2bbea4cfe027441eece77c46b9f319748605ab8f3443350129ddd07f"
-dependencies = [
- "log",
- "symphonia-core",
-]
-
-[[package]]
-name = "symphonia-codec-alac"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8413fa754942ac16a73634c9dfd1500ed5c61430956b33728567f667fdd393ab"
-dependencies = [
- "log",
- "symphonia-core",
-]
-
-[[package]]
-name = "symphonia-codec-pcm"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e89d716c01541ad3ebe7c91ce4c8d38a7cf266a3f7b2f090b108fb0cb031d95"
-dependencies = [
- "log",
- "symphonia-core",
-]
-
-[[package]]
-name = "symphonia-codec-vorbis"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f025837c309cd69ffef572750b4a2257b59552c5399a5e49707cc5b1b85d1c73"
-dependencies = [
- "log",
- "symphonia-core",
- "symphonia-utils-xiph",
-]
-
-[[package]]
-name = "symphonia-core"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea00cc4f79b7f6bb7ff87eddc065a1066f3a43fe1875979056672c9ef948c2af"
-dependencies = [
- "arrayvec",
- "bitflags 1.3.2",
- "bytemuck",
- "lazy_static",
- "log",
-]
-
-[[package]]
-name = "symphonia-format-caf"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8faf379316b6b6e6bbc274d00e7a592e0d63ff1a7e182ce8ba25e24edd3d096"
-dependencies = [
- "log",
- "symphonia-core",
- "symphonia-metadata",
-]
-
-[[package]]
-name = "symphonia-format-isomp4"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "243739585d11f81daf8dac8d9f3d18cc7898f6c09a259675fc364b382c30e0a5"
-dependencies = [
- "encoding_rs",
- "log",
- "symphonia-core",
- "symphonia-metadata",
- "symphonia-utils-xiph",
-]
-
-[[package]]
-name = "symphonia-format-mkv"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "122d786d2c43a49beb6f397551b4a050d8229eaa54c7ddf9ee4b98899b8742d0"
-dependencies = [
- "lazy_static",
- "log",
- "symphonia-core",
- "symphonia-metadata",
- "symphonia-utils-xiph",
-]
-
-[[package]]
-name = "symphonia-format-ogg"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b4955c67c1ed3aa8ae8428d04ca8397fbef6a19b2b051e73b5da8b1435639cb"
-dependencies = [
- "log",
- "symphonia-core",
- "symphonia-metadata",
- "symphonia-utils-xiph",
-]
-
-[[package]]
-name = "symphonia-format-riff"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2d7c3df0e7d94efb68401d81906eae73c02b40d5ec1a141962c592d0f11a96f"
-dependencies = [
- "extended",
- "log",
- "symphonia-core",
- "symphonia-metadata",
-]
-
-[[package]]
-name = "symphonia-metadata"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36306ff42b9ffe6e5afc99d49e121e0bd62fe79b9db7b9681d48e29fa19e6b16"
-dependencies = [
- "encoding_rs",
- "lazy_static",
- "log",
- "symphonia-core",
-]
-
-[[package]]
-name = "symphonia-utils-xiph"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee27c85ab799a338446b68eec77abf42e1a6f1bb490656e121c6e27bfbab9f16"
-dependencies = [
- "symphonia-core",
- "symphonia-metadata",
-]
 
 [[package]]
 name = "syn"

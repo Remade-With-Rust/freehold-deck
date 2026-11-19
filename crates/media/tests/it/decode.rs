@@ -344,7 +344,7 @@ fn player_plays_decoded_audio_through_the_mixer() {
 }
 
 /// Damaged files found by mutation fuzzing the fixtures above (so CC0 like them): each must come
-/// back as an error or as audio — not panic (symphonia's Matroska reader panics on the first two)
+/// back as an error or as audio — not panic (symphonia's Matroska reader panicked on the first two)
 /// and not hang (the MP4 demuxer reported the same error forever on the last two).
 #[test]
 fn damaged_media_neither_panics_nor_hangs() {
@@ -386,4 +386,43 @@ fn mp4_sample_tables_that_overrun_the_file_are_corrupt() {
     for name in ["tone.m4a", "tone-alac.m4a", "clip-h264.mp4", "clip-h264.mov", "clip-hevc.mp4"] {
         assert!(audio::decode(&fixture(name)).is_ok() || name.starts_with("clip"), "{name} still decodes");
     }
+}
+
+/// Formats symphonia read for Deck before remade_ffmpeg_rs#125, now on the rff readers: G.711
+/// and 32-bit WAV, and PCM in CAF, decode to exactly their samples.
+#[test]
+fn g711_wide_wav_and_caf_decode_exactly() {
+    let wave = |tag: u16, bits: u16, data: &[u8]| {
+        let block = bits / 8;
+        let mut fmt = [&tag.to_le_bytes()[..], &1u16.to_le_bytes(), &8_000u32.to_le_bytes(), &(8_000 * u32::from(block)).to_le_bytes(), &block.to_le_bytes(), &bits.to_le_bytes()].concat();
+        if tag != 1 {
+            fmt.extend_from_slice(&0u16.to_le_bytes());
+        }
+        let body = [&b"WAVE"[..], b"fmt ", &(fmt.len() as u32).to_le_bytes(), &fmt, b"data", &(data.len() as u32).to_le_bytes(), data].concat();
+        Arc::new([&b"RIFF"[..], &(body.len() as u32).to_le_bytes(), &body].concat())
+    };
+    // A-law 0xD5 / 0x55 are +8 / -8, µ-law 0x80 / 0x00 are +32124 / -32124 (G.711).
+    let p = audio::decode(&wave(6, 8, &[0xD5, 0x55])).expect("A-law");
+    assert_eq!((p.rate, p.channels, p.samples.clone()), (8_000, 1, vec![8.0 / 32_768.0, -8.0 / 32_768.0]));
+    let p = audio::decode(&wave(7, 8, &[0x80, 0x00])).expect("µ-law");
+    assert_eq!(p.samples, vec![32_124.0 / 32_768.0, -32_124.0 / 32_768.0]);
+    let s32: Vec<u8> = [1i32 << 30, -(1 << 29)].iter().flat_map(|v| v.to_le_bytes()).collect();
+    assert_eq!(audio::decode(&wave(1, 32, &s32)).expect("s32").samples, vec![0.5, -0.25]);
+    // CAF, 16-bit big-endian PCM, mono.
+    let pcm: Vec<u8> = [16_384i16, -8_192].iter().flat_map(|v| v.to_be_bytes()).collect();
+    let mut caf = b"caff\0\x01\0\0desc".to_vec();
+    caf.extend_from_slice(&32i64.to_be_bytes());
+    caf.extend_from_slice(&8_000f64.to_be_bytes());
+    caf.extend_from_slice(b"lpcm");
+    for v in [0u32, 2, 1, 1, 16] {
+        caf.extend_from_slice(&v.to_be_bytes());
+    }
+    caf.extend_from_slice(b"data");
+    caf.extend_from_slice(&(4 + pcm.len() as i64).to_be_bytes());
+    caf.extend_from_slice(&[0; 4]);
+    caf.extend_from_slice(&pcm);
+    let caf: Bytes = Arc::new(caf);
+    assert_eq!(Container::sniff(&caf), Container::Caf);
+    let p = audio::decode(&caf).expect("CAF");
+    assert_eq!((p.rate, p.channels, p.samples), (8_000, 1, vec![0.5, -0.25]));
 }

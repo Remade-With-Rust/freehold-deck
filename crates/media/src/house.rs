@@ -1,6 +1,6 @@
-//! Audio decoding with the Remade With Rust codecs, for the formats they cover:
+//! Audio decoding with the Remade With Rust codecs, for every format but Opus:
 //!
-//! - MP3 (MPEG-1/2/2.5 Layer III): `rusty_mp3`;
+//! - MPEG audio Layer I, II and III (MPEG-1/2/2.5): `rusty_mp3`;
 //! - AAC in ADTS, MP4/M4A/MOV and Matroska/WebM: `rusty_aac` (MP4 and Matroska demuxed by our own
 //!   `deckcraft-isobmff` / `deckcraft-matroska`);
 //! - FLAC, native and in Matroska: `rusty_flac`;
@@ -13,12 +13,15 @@
 //! - PCM WAV (u8, s16, s24, f32): `rff-format-wav` and `rff-codec-pcm`;
 //! - IMA ADPCM WAV: `rusty_esp_audio-core`.
 //!
-//! [`decode`] and [`probe`] answer `None` for everything else, which stays on symphonia: ALAC,
-//! AIFF, CAF, MP1/MP2, MS ADPCM, A-law/µ-law and 32/64-bit WAV, PCM in MP4 or Matroska, FLAC in
-//! Ogg, MP3 in MP4, and any file whose header isn't laid out the way these readers expect. A
-//! file a house decoder fails on, or that has a packet it refuses, goes to symphonia too (see
-//! `audio::decode`): decoders hide damage differently, and a damaged file decodes as it did
-//! before. (Native FLAC is the exception: its damaged frames are skipped as symphonia skips them.)
+//! [`decode`] and [`probe`] answer `None` for what those readers don't take; [`decode_rff`] and
+//! [`probe_rff`] read it with the rff demuxers (`rff-format-mp4`, `-mkv`, `-ogg`, `-wav`, `-aiff`,
+//! `-caf`), the house decoders above, and the rff codec registry (`rff-codec-pcm` for PCM, G.711,
+//! MS and IMA ADPCM; `rff-codec-alac`; `rff-codec-vorbis`): AIFF, CAF, FLAC in Ogg, ALAC, PCM and
+//! MP3 in MP4 or Matroska, MP1/MP2 in Matroska, A-law/µ-law, MS ADPCM, 32/64-bit, RF64 and other
+//! WAV layouts, an Ogg Vorbis file with a page that fails its CRC (dropped with the packets
+//! through it, as FFmpeg drops it), and any file whose first reader fails on it (see
+//! `audio::decode`). A packet a decoder refuses is skipped and counted; a file is an error only
+//! when nothing in it decodes. (symphonia read all of these before remade_ffmpeg_rs#125.)
 //!
 //! The results follow what symphonia produced here before, so a file decodes to the same samples
 //! and lengths either way: the same packets (the whole frames of a WAV data chunk that are in the
@@ -43,7 +46,7 @@ pub(crate) type ProbeInfo = (String, u32, u16, Option<u64>);
 enum Route {
     /// FLAC whose `fLaC` marker is at this offset (after ID3v2 tags, if any).
     Flac(usize),
-    /// MPEG audio Layer III whose first frame is at this offset.
+    /// MPEG audio (Layer I, II or III) whose first frame is at this offset.
     Mp3(usize),
     /// AAC in ADTS frames from this offset.
     Adts(usize),
@@ -82,8 +85,7 @@ fn route(b: &[u8]) -> Option<Route> {
     if s.starts_with(&[0xFF, 0xF1]) {
         return Some(Route::Adts(at));
     }
-    let h = mpeg_header(s)?;
-    (h.layer == 3).then_some(Route::Mp3(at))
+    mpeg_header(s).map(|_| Route::Mp3(at))
 }
 
 /// The offset after the chain of ID3v2 tags at the start of `b` (0 without one).
@@ -101,7 +103,7 @@ fn id3v2_end(b: &[u8]) -> usize {
     at
 }
 
-/// Run `f`, turning a panic inside a decoder into a failure (the caller falls back to symphonia).
+/// Run `f`, turning a panic inside a decoder into a failure (the caller tries the rff readers).
 fn guarded<T>(f: impl FnOnce() -> Option<Result<T, String>>) -> Option<Result<T, String>> {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| Some(Err("a decoder failed on malformed input".into())))
 }
@@ -126,8 +128,8 @@ pub(crate) fn decode(bytes: &crate::Bytes) -> Option<Result<Pcm, String>> {
 }
 
 /// The header information symphonia's probe gave for the files the house decoders read: codec,
-/// rate, channels and length. `None` for anything else (and for MP4/Matroska, which our own
-/// demuxers describe).
+/// rate, channels and length. `None` for anything else (MP4/Matroska/Ogg, which our own demuxers
+/// describe, and what [`probe_rff`] reads).
 pub(crate) fn probe(bytes: &[u8]) -> Option<ProbeInfo> {
     catch_unwind(AssertUnwindSafe(|| match route(bytes)? {
         Route::Flac(at) => {
@@ -141,7 +143,12 @@ pub(crate) fn probe(bytes: &[u8]) -> Option<ProbeInfo> {
             let h = mpeg_header(s)?;
             let frame = s.get(..h.frame_len.min(s.len()))?;
             let frames = mp3_layout(bytes, at, &h, frame).n_frames;
-            Some(("mp3".into(), h.sample_rate, h.channels, frames))
+            let name = match h.layer {
+                1 => "mp1",
+                2 => "mp2",
+                _ => "mp3",
+            };
+            Some((name.into(), h.sample_rate, h.channels, frames))
         }
         Route::Adts(at) => {
             let h = adts_header(bytes, at)?.ok()?;
@@ -164,7 +171,7 @@ pub(crate) fn probe(bytes: &[u8]) -> Option<ProbeInfo> {
 // Output
 
 /// Decoded audio as it arrives, interleaved, after dropping `skip` leading frames and keeping at
-/// most `room` more (the gapless trims symphonia applies per packet). As in `decode_symphonia`,
+/// most `room` more (the gapless trims symphonia applied per packet). As symphonia did here,
 /// the first decoded block fixes the rate and channels, and blocks with another channel count are
 /// dropped.
 struct Sink {
@@ -203,8 +210,8 @@ impl Sink {
         self.out.reserve(want.min(self.hint_cap));
     }
 
-    /// A packet the decoder refused. Decoders hide damage differently (symphonia's output from a
-    /// damaged packet is not ours), so a file with one goes to symphonia instead: see `finish`.
+    /// A packet the decoder refused: skipped and counted. The file is an error only when nothing
+    /// decodes (see `finish`).
     fn packet_error(&mut self, e: impl std::fmt::Display) {
         self.errors += 1;
         self.last_error = e.to_string();
@@ -274,11 +281,14 @@ impl Sink {
     }
 
     fn finish(self) -> Result<Pcm, String> {
-        if self.errors > 0 {
-            return Err(format!("{} damaged packet(s), the last: {}", self.errors, self.last_error));
-        }
         if self.rate == 0 {
+            if self.errors > 0 {
+                return Err(format!("no audio could be decoded: {} damaged packet(s), the last: {}", self.errors, self.last_error));
+            }
             return Err("no audio could be decoded".into());
+        }
+        if self.errors > 0 {
+            log::debug!("skipped {} damaged packet(s), the last: {}", self.errors, self.last_error);
         }
         let channels = u16::try_from(self.channels).map_err(|_| "too many channels".to_string())?;
         Ok(Pcm { rate: self.rate, channels: channels.max(1), samples: self.out })
@@ -479,6 +489,8 @@ fn mpeg_header(b: &[u8]) -> Option<Mpeg> {
     const L3_V1: [usize; 15] = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
     const L3_V2: [usize; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
     let kbps = *if mpeg1 { &L3_V1 } else { &L3_V2 }.get(bitrate as usize)?;
+    // The Layer III length: `frame_len` only bounds the Xing/Info frame, which Layer III alone has
+    // (Layers I and II get their lengths from `symphonia_mpeg_frame`).
     let frame_len = if mpeg1 { 144_000 * kbps / sample_rate as usize } else { 72_000 * kbps / sample_rate as usize } + padding;
     Some(Mpeg {
         layer,
@@ -486,7 +498,11 @@ fn mpeg_header(b: &[u8]) -> Option<Mpeg> {
         channels: if mono { 1 } else { 2 },
         has_crc: (h >> 16) & 1 == 0,
         frame_len,
-        spf: if mpeg1 { 1152 } else { 576 },
+        spf: match layer {
+            1 => 384,
+            3 if !mpeg1 => 576,
+            _ => 1152,
+        },
         side_info: match (mpeg1, mono) {
             (true, true) => 17,
             (true, false) => 32,
@@ -815,6 +831,30 @@ enum PacketDecoder {
         scale: f32,
         rate: u32,
     },
+    /// The decoder the rff codec registry has for the codec (PCM, G.711, ADPCM, ALAC, and Vorbis
+    /// from an rff demuxer), with any sample layout it emits.
+    Registry(Box<dyn rff_codec::Decoder>),
+}
+
+/// An rff decoder's frame as interleaved f32, scaled as symphonia scaled integer PCM:
+/// x / 2^(bits-1), and (x - 128) / 128 for unsigned 8-bit.
+fn frame_samples(a: &rff_core::AudioFrame) -> Option<Vec<f32>> {
+    use rff_core::SampleFormat as F;
+    let first = a.planes.first()?;
+    Some(match a.format {
+        F::F32 => first.as_chunks::<4>().0.iter().map(|&x| f32::from_le_bytes(x)).collect(),
+        F::F64 => first.as_chunks::<8>().0.iter().map(|&x| f64::from_le_bytes(x) as f32).collect(),
+        F::S16 => first.as_chunks::<2>().0.iter().map(|&x| f32::from(i16::from_le_bytes(x)) / 32_768.0).collect(),
+        F::S24 => first.as_chunks::<3>().0.iter().map(|&[x, y, z]| (i32::from_le_bytes([0, x, y, z]) >> 8) as f32 / 8_388_608.0).collect(),
+        F::S32 => first.as_chunks::<4>().0.iter().map(|&x| i32::from_le_bytes(x) as f32 / 2_147_483_648.0).collect(),
+        F::U8 => first.iter().map(|&x| (f32::from(x) - 128.0) / 128.0).collect(),
+        F::F32Planar => {
+            let planes: Vec<Vec<f32>> = a.planes.iter().map(|p| p.as_chunks::<4>().0.iter().map(|&x| f32::from_le_bytes(x)).collect()).collect();
+            let n = planes.iter().map(Vec::len).min().unwrap_or(0);
+            (0..n).flat_map(|i| planes.iter().map(move |p| p.get(i).copied().unwrap_or(0.0))).collect()
+        }
+        _ => return None,
+    })
 }
 
 impl PacketDecoder {
@@ -844,6 +884,14 @@ impl PacketDecoder {
 
     /// Decode a packet that may carry an end position (Ogg's granule) and end-of-stream flag.
     fn decode_packet(&mut self, packet: &rff_core::Packet, sink: &mut Sink) {
+        if let PacketDecoder::Registry(dec) = self {
+            if let Err(e) = dec.send_packet(packet) {
+                sink.packet_error(e);
+                return;
+            }
+            drain_registry(dec.as_mut(), sink);
+            return;
+        }
         let PacketDecoder::Vorbis(dec) = self else {
             self.decode(&packet.data, sink);
             return;
@@ -861,7 +909,7 @@ impl PacketDecoder {
 
     fn decode(&mut self, data: &[u8], sink: &mut Sink) {
         match self {
-            PacketDecoder::Vorbis(_) => self.decode_packet(&rff_core::Packet::from_data(0, data.to_vec()), sink),
+            PacketDecoder::Vorbis(_) | PacketDecoder::Registry(_) => self.decode_packet(&rff_core::Packet::from_data(0, data.to_vec()), sink),
             PacketDecoder::Aac(dec) => match dec.decode(data, None) {
                 Ok(f) => sink.interleaved(&f.samples, usize::from(f.channels), f.sample_rate),
                 Err(rusty_aac::Error::Again) => {}
@@ -890,28 +938,58 @@ impl PacketDecoder {
     }
 
     fn flush(&mut self, sink: &mut Sink) {
-        if let PacketDecoder::Mp3(dec) = self {
-            dec.flush();
-            drain_mp3(dec, sink);
+        match self {
+            PacketDecoder::Mp3(dec) => {
+                dec.flush();
+                drain_mp3(dec, sink);
+            }
+            PacketDecoder::Registry(dec) => {
+                dec.flush();
+                drain_registry(dec.as_mut(), sink);
+            }
+            _ => {}
         }
     }
 }
 
-/// AAC in MP4: `None` unless the file's first sound track is AAC (symphonia decodes the rest).
+/// Take every frame a registry decoder has ready.
+fn drain_registry(dec: &mut dyn rff_codec::Decoder, sink: &mut Sink) {
+    loop {
+        match dec.receive_frame() {
+            Ok(rff_core::Frame::Audio(a)) => match frame_samples(&a) {
+                Some(s) => sink.interleaved(&s, usize::from(a.channels), a.sample_rate),
+                None => sink.packet_error(format!("decoder output {} is not audio this reads", a.format.name())),
+            },
+            Ok(_) => {}
+            Err(rff_core::Error::Again | rff_core::Error::Eof) => return,
+            Err(e) => {
+                sink.packet_error(e);
+                return;
+            }
+        }
+    }
+}
+
+/// AAC or MP3 in MP4: `None` unless the file's first sound track is one of them (the rff reader
+/// takes the rest: PCM, FLAC, ALAC).
 fn decode_mp4(b: &[u8]) -> Option<Result<Pcm, String>> {
     use deckcraft_isobmff::{CodecConfig, TrackKind};
     let f = deckcraft_isobmff::open(b).ok()?;
     let ti = f.tracks.iter().position(|t| t.kind == TrackKind::Audio)?;
     let t = f.tracks.get(ti)?;
-    let CodecConfig::Aac(cfg) = &t.entries.first()?.codec else { return None };
     if t.entries.len() != 1 || t.samples.is_empty() {
         return None;
     }
-    let dec = match rusty_aac::AacDecoder::with_config_bytes(&cfg.asc) {
-        Ok(d) => d,
-        Err(e) => return Some(Err(e.to_string())),
+    let mut dec = match &t.entries.first()?.codec {
+        CodecConfig::Aac(cfg) => match rusty_aac::AacDecoder::with_config_bytes(&cfg.asc) {
+            Ok(d) => PacketDecoder::Aac(Box::new(d)),
+            Err(e) => return Some(Err(e.to_string())),
+        },
+        // No priming trim and no edit list, as symphonia's MP4 reader read it; a Layer II track
+        // under the MP3 object type decodes too (rusty_mp3 takes every layer).
+        CodecConfig::Mp3 => PacketDecoder::Mp3(Box::default()),
+        _ => return None,
     };
-    let mut dec = PacketDecoder::Aac(Box::new(dec));
     let mut sink = Sink::new();
     // 1024 frames per AAC packet (twice that for HE-AAC, which then grows the output).
     sink.expect(Some(t.samples.len() as u64 * 1024), b.len());
@@ -920,6 +998,7 @@ fn decode_mp4(b: &[u8]) -> Option<Result<Pcm, String>> {
         let Ok(p) = f.read_sample(b, ti, i) else { break };
         dec.decode(&p, &mut sink);
     }
+    dec.flush(&mut sink);
     Some(sink.finish())
 }
 
@@ -964,17 +1043,18 @@ fn decode_mkv(b: &[u8]) -> Option<Result<Pcm, String>> {
     Some(sink.finish())
 }
 
-/// Vorbis in Ogg: `None` unless the file holds a Vorbis stream (symphonia decodes the rest), an
-/// error (so symphonia reads it) when a page fails its CRC check.
+/// Vorbis in Ogg: `None` unless the file holds a Vorbis stream whose pages all pass their CRC
+/// check (the rff reader takes the rest).
 fn decode_ogg_vorbis(b: &[u8]) -> Option<Result<Pcm, String>> {
     let file = deckcraft_ogg::open(b).ok()?;
     let s = file.stream_of(deckcraft_ogg::Codec::Vorbis)?;
     let stream = file.streams.get(s)?;
-    // deckcraft-ogg drops a page that fails its CRC; symphonia skips it the way FFmpeg does, so
-    // such a file is left to symphonia, as SoundCraft does (Remade-With-Rust/remade_ffmpeg_rs#58,
-    // #59). A page cut short by the end of the file is left out by both, as by FFmpeg.
+    // A page that fails its CRC: `rff-format-ogg` drops it and the packets running through it and
+    // reads on from the next page, the way FFmpeg does, as SoundCraft reads it
+    // (Remade-With-Rust/remade_ffmpeg_rs#58, #59), so such a file goes to `decode_rff`. A page cut
+    // short by the end of the file is left out by both, as by FFmpeg.
     if file.warnings.iter().any(|w| w.starts_with("bad CRC")) {
-        return Some(Err("ogg: a page fails its CRC check".into()));
+        return None;
     }
     let mut dec = match PacketDecoder::vorbis(&stream.headers, 0, 0) {
         Ok(d) => d,
@@ -1228,9 +1308,16 @@ fn decode_pcm_wav(bytes: &crate::Bytes, w: &WavPcm) -> Result<Pcm, String> {
         let packet = match demux.read_packet() {
             Ok(p) => p,
             Err(RffError::Eof) => break,
-            Err(e) => return Err(e.to_string()),
+            Err(e) if out.is_empty() => return Err(e.to_string()),
+            Err(e) => {
+                log::debug!("wav: stopping after a demux error: {e}");
+                break;
+            }
         };
-        dec.send_packet(&packet).map_err(|e| e.to_string())?;
+        if let Err(e) = dec.send_packet(&packet) {
+            log::debug!("wav: damaged packet: {e}");
+            continue;
+        }
         while let Ok(Frame::Audio(af)) = dec.receive_frame() {
             let Some(plane) = af.planes.first() else { continue };
             let left = want - out.len();
@@ -1272,6 +1359,183 @@ fn decode_ima(b: &[u8], w: &WavIma) -> Result<Pcm, String> {
         }
     }
     sink.finish()
+}
+
+// ---------------------------------------------------------------------------------------------
+// The rff readers: what the readers above don't take, and files they fail on
+
+/// Why [`decode_rff`] gave no audio.
+pub(crate) enum Refusal {
+    /// Not a format or codec these readers know.
+    Unsupported(String),
+    /// A known format that is damaged beyond reading.
+    Corrupt(String),
+    /// A container without an audio track (a video's, say).
+    NoTrack,
+}
+
+fn refusal(e: rff_core::Error) -> Refusal {
+    use rff_core::Error as E;
+    match e {
+        E::Unsupported(m) => Refusal::Unsupported(m),
+        E::Unimplemented(m) => Refusal::Unsupported(m.into()),
+        E::DecoderNotFound(id) => Refusal::Unsupported(format!("{id:?} audio")),
+        E::DemuxerNotFound(name) => Refusal::Unsupported(name),
+        other => Refusal::Corrupt(other.to_string()),
+    }
+}
+
+/// The rff demuxer for a file, from its first bytes; `None` for raw streams (and anything else).
+fn rff_container(b: &[u8]) -> Option<&'static str> {
+    let wave = matches!(b.get(..4), Some(b"RIFF" | b"RF64" | b"BW64")) && b.get(8..12) == Some(b"WAVE");
+    let aiff = b.get(..4) == Some(b"FORM") && matches!(b.get(8..12), Some(b"AIFF" | b"AIFC"));
+    Some(match () {
+        _ if b.starts_with(b"OggS") => "ogg",
+        _ if matches!(b.get(4..8), Some(b"ftyp" | b"moov")) => "mp4",
+        _ if b.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) => "matroska",
+        _ if wave => "wav",
+        _ if aiff => "aiff",
+        _ if b.starts_with(b"caff") => "caf",
+        _ => return None,
+    })
+}
+
+/// The first audio stream of `bytes` in the rff demuxer `name`, the demuxer positioned after the
+/// header.
+fn rff_open(bytes: &crate::Bytes, name: &str) -> Result<(Box<dyn rff_format::Demuxer>, rff_format::Stream), Refusal> {
+    let mut formats = rff_format::FormatRegistry::new();
+    rff_format_mp4::register(&mut formats);
+    rff_format_mkv::register(&mut formats);
+    rff_format_ogg::register(&mut formats);
+    rff_format_wav::register(&mut formats);
+    rff_format_aiff::register(&mut formats);
+    rff_format_caf::register(&mut formats);
+    let input = Box::new(Cursor::new(SharedBytes(Arc::clone(bytes))));
+    let mut demux = if name == "mp4" { formats.open_demuxer_seekable(name, input) } else { formats.open_demuxer(name, input) }.map_err(refusal)?;
+    let stream = demux
+        .read_header()
+        .map_err(refusal)?
+        .into_iter()
+        .find(|s| s.media_type == rff_core::MediaType::Audio && s.codec_id != rff_core::CodecId::None)
+        .ok_or(Refusal::NoTrack)?;
+    Ok((demux, stream))
+}
+
+/// The house decoder for an rff stream: rusty_mp3, rusty_aac, rusty_flac, or the codec registry.
+fn rff_decoder(stream: &rff_format::Stream) -> Result<PacketDecoder, Refusal> {
+    use rff_core::CodecId;
+    Ok(match stream.codec_id {
+        // MP4 labels Layer I/II under its MP3 object types; rusty_mp3 takes every layer.
+        CodecId::Mp3 | CodecId::Mp2 | CodecId::Mp1 => PacketDecoder::Mp3(Box::default()),
+        CodecId::Aac => PacketDecoder::Aac(Box::new(rusty_aac::AacDecoder::with_config_bytes(&stream.extradata).map_err(|e| Refusal::Corrupt(format!("aac: {e}")))?)),
+        CodecId::Flac => PacketDecoder::flac(&stream.extradata).ok_or_else(|| Refusal::Corrupt("flac: no STREAMINFO".into()))?,
+        // Opus is deckcraft-opus's (`audio::decode`).
+        CodecId::Opus => return Err(Refusal::Unsupported("Opus here".into())),
+        id => {
+            let mut codecs = rff_codec::CodecRegistry::new();
+            rff_codec_pcm::register(&mut codecs);
+            rff_codec_alac::register(&mut codecs);
+            rff_codec_vorbis::register(&mut codecs);
+            let mut dec = codecs.find_decoder(id).map_err(refusal)?;
+            let params = rff_codec::CodecParams {
+                codec_id: id,
+                sample_rate: stream.sample_rate,
+                channels: stream.channels,
+                sample_format: stream.sample_format,
+                extradata: stream.extradata.clone(),
+                ..Default::default()
+            };
+            dec.configure(&params).map_err(refusal)?;
+            PacketDecoder::Registry(dec)
+        }
+    })
+}
+
+/// Decode the first audio track of a container with the rff demuxers and the house decoders. No
+/// MP4 edit list, Matroska CodecDelay or CAF `pakt` trim is applied (symphonia applied none); FLAC
+/// in Ogg ends at the stream's final granule position. Damaged packets are skipped; a demux error
+/// ends the audio, and is the answer only when nothing decoded.
+pub(crate) fn decode_rff(bytes: &crate::Bytes) -> Result<Pcm, Refusal> {
+    catch_unwind(AssertUnwindSafe(|| {
+        let b: &[u8] = bytes;
+        let name = rff_container(b).ok_or_else(|| Refusal::Unsupported("this audio format".into()))?;
+        let (mut demux, stream) = rff_open(bytes, name)?;
+        let mut dec = rff_decoder(&stream)?;
+        let mut sink = Sink::new();
+        if name == "ogg" && stream.codec_id == rff_core::CodecId::Flac {
+            sink.room = ogg_end_granule(b);
+        }
+        sink.expect(stream.duration.and_then(|d| u64::try_from(d).ok()).filter(|_| name == "caf"), b.len());
+        loop {
+            match demux.read_packet() {
+                Ok(p) if p.stream_index == stream.index => dec.decode_packet(&p, &mut sink),
+                Ok(_) => {}
+                Err(rff_core::Error::Eof) => break,
+                Err(e) if sink.rate == 0 && sink.errors == 0 => return Err(refusal(e)),
+                Err(e) => {
+                    log::debug!("audio demux: stopping after {e}");
+                    break;
+                }
+            }
+        }
+        dec.flush(&mut sink);
+        sink.finish().map_err(Refusal::Corrupt)
+    }))
+    .unwrap_or_else(|_| Err(Refusal::Corrupt("the audio could not be read".into())))
+}
+
+/// The granule position of the last page of an Ogg file's first stream, if it carries the
+/// end-of-stream flag.
+fn ogg_end_granule(b: &[u8]) -> Option<u64> {
+    let (mut pos, mut serial, mut last) = (0usize, None, None);
+    while let Some(page) = b.get(pos..).filter(|p| p.starts_with(b"OggS")) {
+        let segments = usize::from(*page.get(26)?);
+        let lacing = page.get(27..27 + segments)?;
+        let len = 27 + segments + lacing.iter().map(|&l| usize::from(l)).sum::<usize>();
+        let (flags, granule) = (*page.get(5)?, u64::from_le_bytes(page.get(6..14)?.try_into().ok()?));
+        let id = le_u32(page, 14)?;
+        if *serial.get_or_insert(id) == id && granule != u64::MAX {
+            last = Some((granule, flags & 4 != 0));
+        }
+        pos += len;
+    }
+    last.filter(|&(_, eos)| eos).map(|(g, _)| g)
+}
+
+/// The codec name symphonia gave a stream (what `probe::codec_label` maps).
+fn rff_codec_name(id: rff_core::CodecId) -> &'static str {
+    use rff_core::CodecId;
+    match id {
+        CodecId::Mp3 => "mp3",
+        CodecId::Mp2 => "mp2",
+        CodecId::Mp1 => "mp1",
+        CodecId::Aac => "aac",
+        CodecId::Flac => "flac",
+        CodecId::Alac => "alac",
+        CodecId::Vorbis => "vorbis",
+        CodecId::Opus => "opus",
+        CodecId::Pcm => "pcm",
+        CodecId::PcmAlaw => "pcm_alaw",
+        CodecId::PcmMulaw => "pcm_mulaw",
+        CodecId::AdpcmMs => "adpcm_ms",
+        CodecId::AdpcmImaWav => "adpcm_ima_wav",
+        CodecId::AdpcmImaQt => "adpcm_ima_qt",
+        _ => "unknown",
+    }
+}
+
+/// [`probe`] for what the house readers don't describe: the rff demuxer's header. The length is
+/// given only where the header states it in sample frames (a CAF packet table).
+pub(crate) fn probe_rff(bytes: &crate::Bytes) -> Option<ProbeInfo> {
+    catch_unwind(AssertUnwindSafe(|| {
+        let name = rff_container(bytes)?;
+        let (_, s) = rff_open(bytes, name).ok()?;
+        let rate = if s.codec_id == rff_core::CodecId::Opus { 48_000 } else { s.sample_rate };
+        let frames = s.duration.filter(|_| s.time_base.num == 1 && u32::try_from(s.time_base.den).ok() == Some(rate)).and_then(|d| u64::try_from(d).ok());
+        Some((rff_codec_name(s.codec_id).to_string(), rate, s.channels, frames))
+    }))
+    .ok()
+    .flatten()
 }
 
 // ---------------------------------------------------------------------------------------------

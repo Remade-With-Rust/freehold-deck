@@ -1,20 +1,10 @@
 //! Audio decoding to interleaved f32 PCM.
 //!
-//! Opus (Ogg, WebM / Matroska) uses our own decoder. MP3, AAC (ADTS, M4A / MP4 / MOV, Matroska),
-//! FLAC, Vorbis (Ogg, Matroska), PCM WAV and IMA ADPCM WAV use the Remade With Rust decoders
-//! (`house`). Everything else — ALAC, AIFF, CAF, MP1/MP2, MS ADPCM and other WAV codecs, PCM in
-//! MP4 / Matroska — and any file a house decoder fails on goes through symphonia (MPL-2.0, used
-//! unmodified), with gapless trimming on.
-
-use std::io::Cursor;
-
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{CODEC_TYPE_NULL, DecoderOptions};
-use symphonia::core::errors::Error as SymError;
-use symphonia::core::formats::FormatOptions;
-use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
-use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
+//! Opus (Ogg, WebM / Matroska) uses our own decoder. Everything else uses the Remade With Rust
+//! decoders (`house`): MP3, AAC (ADTS, M4A / MP4 / MOV, Matroska), FLAC, Vorbis (Ogg, Matroska),
+//! PCM WAV and IMA ADPCM WAV through our own readers, and the rest — ALAC, AIFF, CAF, MP1/MP2,
+//! FLAC in Ogg, MS ADPCM, G.711 and the other WAV layouts, PCM in MP4 / Matroska — and any file
+//! a first reader fails on through the rff readers (`house::decode_rff`).
 
 use crate::{Bytes, Container, MediaError, Result};
 
@@ -62,42 +52,46 @@ impl Pcm {
     }
 }
 
-/// Bytes as a symphonia source without copying them.
-struct Shared(Bytes);
-
-impl AsRef<[u8]> for Shared {
-    fn as_ref(&self) -> &[u8] {
-        &self.0
-    }
-}
-
 /// Decode the audio of `bytes` (an audio file, or the audio track of a video) to PCM.
 pub fn decode(bytes: &Bytes) -> Result<Pcm> {
     match Container::sniff(bytes) {
         Container::Asf => Err(MediaError::Unsupported("Windows Media Audio (WMA)".into())),
         Container::Ogg => match decode_ogg_opus(bytes) {
             Some(r) => r,
-            None => house_or_symphonia(bytes, "ogg"),
+            None => house(bytes),
         },
         Container::Matroska => match decode_mkv_opus(bytes) {
             Some(r) => r,
-            None => house_or_symphonia(bytes, "mkv"),
+            None => house(bytes),
         },
         Container::Mp4 if !crate::mp4guard::tables_fit(bytes) => Err(MediaError::Corrupt("the MP4's sample tables do not fit the file".into())),
-        c => house_or_symphonia(bytes, c.name()),
+        _ => house(bytes),
     }
 }
 
-/// The Remade With Rust decoders for the formats they cover; symphonia for the rest, and for a
-/// file they fail on.
-fn house_or_symphonia(bytes: &Bytes, ext: &str) -> Result<Pcm> {
+/// Our own readers for the formats they take; the rff readers for the rest, and for a file our
+/// readers fail on.
+fn house(bytes: &Bytes) -> Result<Pcm> {
     match crate::house::decode(bytes) {
         Some(Ok(pcm)) => Ok(pcm),
         Some(Err(e)) => {
-            log::debug!("house audio decoder: {e}; trying symphonia");
-            contained(|| decode_symphonia(bytes, ext))
+            log::debug!("house audio decoder: {e}; trying the rff readers");
+            match crate::house::decode_rff(bytes) {
+                Ok(pcm) => Ok(pcm),
+                // The first reader's error says more about the file than "not a container".
+                Err(crate::house::Refusal::Unsupported(_)) => Err(MediaError::Corrupt(e)),
+                Err(r) => Err(refused(r)),
+            }
         }
-        None => contained(|| decode_symphonia(bytes, ext)),
+        None => crate::house::decode_rff(bytes).map_err(refused),
+    }
+}
+
+fn refused(r: crate::house::Refusal) -> MediaError {
+    match r {
+        crate::house::Refusal::Unsupported(what) => MediaError::Unsupported(what),
+        crate::house::Refusal::Corrupt(why) => MediaError::Corrupt(why),
+        crate::house::Refusal::NoTrack => MediaError::Missing("audio track we can decode"),
     }
 }
 
@@ -167,133 +161,10 @@ fn decode_mkv_opus(bytes: &Bytes) -> Option<Result<Pcm>> {
     })())
 }
 
-fn sym_err(e: SymError) -> MediaError {
-    match e {
-        SymError::Unsupported(what) => MediaError::Unsupported(what.to_string()),
-        other => MediaError::Corrupt(other.to_string()),
-    }
-}
-
-/// Runs symphonia, whose demuxers can panic on damaged files (Matroska's EBML reader asserts
-/// its position, for one): the panic becomes a corrupt-file error instead of ending the app.
-fn contained<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(MediaError::Corrupt("the audio could not be read".into())))
-}
-
-/// Demux errors in a row after which a file is taken to have no more audio.
-const MAX_DEMUX_ERRORS: u32 = 64;
-
-fn decode_symphonia(bytes: &Bytes, ext: &str) -> Result<Pcm> {
-    let mss = MediaSourceStream::new(Box::new(Cursor::new(Shared(bytes.clone()))), MediaSourceStreamOptions::default());
-    let mut hint = Hint::new();
-    match ext {
-        "unknown" => {}
-        "mp4" => {
-            hint.with_extension("mp4");
-        }
-        e => {
-            hint.with_extension(e);
-        }
-    }
-    let opts = FormatOptions { enable_gapless: true, ..Default::default() };
-    let probed = symphonia::default::get_probe().format(&hint, mss, &opts, &MetadataOptions::default()).map_err(|e| match e {
-        SymError::Unsupported(_) => MediaError::Unsupported("this audio format".into()),
-        other => sym_err(other),
-    })?;
-    let mut format = probed.format;
-    let codecs = symphonia::default::get_codecs();
-    // The first track we can decode (a video's audio track follows its video track).
-    let (track_id, mut decoder) = format
-        .tracks()
-        .iter()
-        .filter(|t| t.codec_params.codec != CODEC_TYPE_NULL)
-        .find_map(|t| codecs.make(&t.codec_params, &DecoderOptions::default()).ok().map(|d| (t.id, d)))
-        .ok_or(MediaError::Missing("audio track we can decode"))?;
-    let mut out: Vec<f32> = Vec::new();
-    let mut rate = 0;
-    let mut channels = 0u16;
-    let mut buf: Option<SampleBuffer<f32>> = None;
-    // A damaged file can make the demuxer report the same error forever without moving on.
-    let mut demux_errors = 0u32;
-    loop {
-        let packet = match format.next_packet() {
-            Ok(p) => {
-                demux_errors = 0;
-                p
-            }
-            Err(SymError::IoError(_)) | Err(SymError::ResetRequired) => break,
-            Err(SymError::DecodeError(e)) => {
-                log::debug!("audio demux: {e}");
-                demux_errors += 1;
-                if demux_errors > MAX_DEMUX_ERRORS {
-                    break;
-                }
-                continue;
-            }
-            Err(e) => {
-                if out.is_empty() {
-                    return Err(sym_err(e));
-                }
-                break;
-            }
-        };
-        if packet.track_id() != track_id {
-            continue;
-        }
-        match decoder.decode(&packet) {
-            Ok(decoded) => {
-                let spec = *decoded.spec();
-                let ch = spec.channels.count() as u16;
-                if rate == 0 {
-                    rate = spec.rate;
-                    channels = ch;
-                }
-                if ch != channels || decoded.frames() == 0 {
-                    continue;
-                }
-                let need = decoded.capacity() as u64;
-                if buf.as_ref().is_none_or(|b| (b.capacity() as u64) < need * ch as u64) {
-                    buf = Some(SampleBuffer::<f32>::new(need, spec));
-                }
-                if let Some(b) = buf.as_mut() {
-                    b.copy_interleaved_ref(decoded);
-                    out.extend_from_slice(b.samples());
-                }
-            }
-            Err(SymError::DecodeError(e)) => log::debug!("audio decode: {e}"),
-            Err(SymError::IoError(_)) => continue,
-            Err(e) => {
-                if out.is_empty() {
-                    return Err(sym_err(e));
-                }
-                break;
-            }
-        }
-    }
-    if rate == 0 {
-        return Err(MediaError::Corrupt("no audio could be decoded".into()));
-    }
-    Ok(Pcm { rate, channels: channels.max(1), samples: out })
-}
-
 /// Codec, sample rate, channels and frame count from the container's header (no decoding): read
-/// by the house readers for the formats they decode, by symphonia's probe for the rest.
-pub(crate) fn probe_header(bytes: &Bytes, ext: &str) -> Option<(String, u32, u16, Option<u64>)> {
-    if let Some(info) = crate::house::probe(bytes) {
-        return Some(info);
-    }
-    let mss = MediaSourceStream::new(Box::new(Cursor::new(Shared(bytes.clone()))), MediaSourceStreamOptions::default());
-    let mut hint = Hint::new();
-    if ext != "unknown" {
-        hint.with_extension(ext);
-    }
-    let opts = FormatOptions { enable_gapless: true, ..Default::default() };
-    let probed = symphonia::default::get_probe().format(&hint, mss, &opts, &MetadataOptions::default()).ok()?;
-    let codecs = symphonia::default::get_codecs();
-    let t = probed.format.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL)?;
-    let p = &t.codec_params;
-    let name = codecs.get_codec(p.codec).map(|d| d.short_name.to_string()).unwrap_or_else(|| "unknown".into());
-    Some((name, p.sample_rate.unwrap_or(0), p.channels.map(|c| c.count() as u16).unwrap_or(0), p.n_frames))
+/// by our own readers for the formats they decode, by the rff demuxers for the rest.
+pub(crate) fn probe_header(bytes: &Bytes, _ext: &str) -> Option<(String, u32, u16, Option<u64>)> {
+    crate::house::probe(bytes).or_else(|| crate::house::probe_rff(bytes))
 }
 
 /// Interleaved PCM resampled (linear) to `rate`.

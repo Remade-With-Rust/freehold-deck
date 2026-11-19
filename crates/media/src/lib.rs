@@ -3,8 +3,8 @@
 //! - [`probe`]: container, duration, audio channels / sample rate, video size / frame rate.
 //! - [`audio::decode`]: every common audio format to interleaved f32 [`audio::Pcm`] — MP3, AAC
 //!   (M4A, ADTS), ALAC, WAV, AIFF, CAF, FLAC, Ogg Vorbis, Opus (Ogg / WebM / Matroska) and the audio
-//!   track of MP4/MOV/WebM videos. MP3, AAC, FLAC, Vorbis and WAV (PCM, IMA ADPCM) use the Remade
-//!   With Rust decoders, Opus our own, the rest symphonia. WMA (ASF) is recognised and probed but not decoded.
+//!   track of MP4/MOV/WebM videos. MP3, AAC, FLAC, Vorbis, WAV, AIFF, CAF and ALAC use the Remade
+//!   With Rust decoders and demuxers, Opus our own. WMA (ASF) is recognised and probed but not decoded.
 //! - [`video::VideoDecoder`]: H.264, HEVC, VP9 and AV1 in MP4/MOV and WebM/Matroska to RGBA
 //!   [`video::Frame`]s (our own decoders, ported from FilmCraft); [`video::poster_png`].
 //! - [`clip::ClipParams`]: trim, fade in/out and volume.

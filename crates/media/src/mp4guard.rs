@@ -1,13 +1,13 @@
-//! Checks an MP4's box tree before symphonia reads it. Symphonia's MP4 reader reserves memory
-//! from the entry counts in the sample tables (and reads each sample whole at its `stsz` size)
-//! without checking them against the file, so a damaged count asks for gigabytes and the process
-//! aborts — an allocation failure cannot be caught. A file passes when every box fits inside its
+//! Checks an MP4's box tree before an MP4 reader reads it. Written for symphonia's MP4 reader,
+//! which reserved memory from the entry counts in the sample tables (and read each sample whole at
+//! its `stsz` size) without checking them against the file, so a damaged count asked for gigabytes
+//! and the process aborted; kept in front of our own and the rff readers as a cheap first check — an allocation failure cannot be caught. A file passes when every box fits inside its
 //! parent, every table's entries fit inside its box and every sample fits inside the file.
 
 /// Boxes whose payload is a sequence of boxes.
 const CONTAINERS: [&[u8; 4]; 11] = [b"moov", b"trak", b"mdia", b"minf", b"stbl", b"edts", b"dinf", b"udta", b"mvex", b"moof", b"traf"];
 
-/// Whether symphonia can be given `b` (an MP4) without a damaged size reaching an allocation.
+/// Whether `b` (an MP4) can be given to a reader without a damaged size reaching an allocation.
 pub(crate) fn tables_fit(b: &[u8]) -> bool {
     boxes_fit(b, b.len() as u64, 0)
 }
@@ -34,7 +34,7 @@ fn boxes_fit(b: &[u8], file_len: u64, depth: u32) -> bool {
         };
         if size < header as u64 || size > (b.len() - at) as u64 {
             // A box that runs past the end of the file is fine at the top level (the file was cut
-            // short; symphonia stops there), but never inside a parent.
+            // short; the readers stop there), but never inside a parent.
             return depth == 0 && !matches!(kind, b"moov" | b"moof");
         }
         let body = &b[at + header..at + size as usize];
