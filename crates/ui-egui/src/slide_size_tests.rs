@@ -13,7 +13,7 @@ fn open_with_size(w: f64, h: f64) -> egui_kittest::Harness<'static, SlideApp> {
     let mut s = Session::with_new();
     s.execute("slide.new", &json!({})).unwrap();
     std::sync::Arc::make_mut(&mut s.active_mut().unwrap().doc).slide_size = deckcraft_model::Size::new(w, h);
-    let path = std::env::temp_dir().join(format!("deckcraft-size-{}-{w}x{h}.deckcraft", std::process::id()));
+    let path = std::env::temp_dir().join(format!("deckcraft-size-{}-{w}x{h}.free-deck", std::process::id()));
     s.execute("file.saveAs", &json!({"path": path.to_string_lossy()})).unwrap();
     let mut s = Session::new();
     s.execute("file.open", &json!({"path": path.to_string_lossy()})).unwrap();

@@ -1006,7 +1006,7 @@ fn sample_deck_builds_and_renders() {
 #[test]
 fn writable_format_for_path_rejects_formats_deckcraft_does_not_write() {
     use crate::cmd::file::writable_format_for_path as f;
-    assert_eq!(f("a.deckcraft"), Some("deckcraft"));
+    assert_eq!(f("a.free-deck"), Some("free-deck"));
     assert_eq!(f("dir/A.PPTX"), Some("pptx"));
     assert_eq!(f("a.pdf"), Some("pdf"));
     assert_eq!(f("a.jpg"), Some("jpeg"));
@@ -1023,7 +1023,7 @@ fn save_and_reopen_native() {
     sample::open_sample(&mut s).unwrap();
     let bytes = s.execute("file.saveBytes", &json!({})).unwrap()["data"].as_str().unwrap().to_string();
     let n = s.doc().unwrap().doc.slides.len();
-    s.execute("file.openBytes", &json!({"name": "x.deckcraft", "data": bytes})).unwrap();
+    s.execute("file.openBytes", &json!({"name": "x.free-deck", "data": bytes})).unwrap();
     assert_eq!(s.doc().unwrap().doc.slides.len(), n);
     assert_eq!(s.documents().len(), 2);
 }
@@ -2245,7 +2245,7 @@ fn file_info_reports_the_presentation() {
     s.execute("file.info", &json!({})).unwrap();
     assert_eq!(s.doc().unwrap().history.undo.len(), before);
     // Saved to disk, it reports where and how big.
-    let dir = std::env::temp_dir().join(format!("deckcraft-info-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeholddeck-info-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Info test.pptx").to_string_lossy().to_string();
     s.execute("file.saveAs", &json!({"path": path})).unwrap();
@@ -2288,7 +2288,7 @@ fn slide_ranges_parse_like_powerpoints_print_box() {
 fn outline_rtf_exports_and_opens_back() {
     let mut s = session();
     s.execute("slide.fromOutline", &json!({"text": "Roadmap\n\tShip 1.0\n\t\tLinux first\n"})).unwrap();
-    let dir = std::env::temp_dir().join(format!("deckcraft-rtf-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeholddeck-rtf-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("deck.rtf");
     s.execute("file.export", &json!({"path": path.to_string_lossy()})).unwrap();
@@ -2738,7 +2738,7 @@ mod copy_remap {
         let (t2, tr2) = resolves(&s, n - 1);
         assert!(t2 != t && tr2 != tr);
         // Save and reload keeps them resolving.
-        let bytes = crate::cmd::file::save_bytes(&s.doc().unwrap().doc, "deckcraft").unwrap();
+        let bytes = crate::cmd::file::save_bytes(&s.doc().unwrap().doc, "free-deck").unwrap();
         let back = deckcraft_format::load(&bytes).unwrap();
         for sl in &back.slides {
             for a in &sl.animations {
@@ -3527,9 +3527,9 @@ fn damaged_native_file_opens_as_repaired_copy() {
     let mut bad = good.clone();
     let at = bad.windows(13).position(|w| w == b"PICTURE-BYTES").unwrap();
     bad[at] ^= 0xff;
-    let dir = std::env::temp_dir().join(format!("deckcraft-392-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeholddeck-392-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    for (name, bytes, damaged) in [("good.deckcraft", &good, false), ("bad.deckcraft", &bad, true)] {
+    for (name, bytes, damaged) in [("good.free-deck", &good, false), ("bad.free-deck", &bad, true)] {
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
         let mut s = Session::new();
@@ -3544,7 +3544,7 @@ fn damaged_native_file_opens_as_repaired_copy() {
         let r = s.execute("file.openBytes", &json!({"name": name, "data": crate::cmd::base64_encode(bytes)})).unwrap();
         assert_eq!(r["damagedMedia"].as_array().map(|a| a.len()), Some(usize::from(damaged)));
     }
-    assert_eq!(std::fs::read(dir.join("bad.deckcraft")).unwrap(), bad, "original untouched");
+    assert_eq!(std::fs::read(dir.join("bad.free-deck")).unwrap(), bad, "original untouched");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -3679,7 +3679,7 @@ fn image_export_scale_fits_the_largest_picture() {
 /// slides already were.
 #[test]
 fn a_failed_all_slides_export_says_what_was_written() {
-    let dir = std::env::temp_dir().join(format!("deckcraft-export-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeholddeck-export-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("deck2.png")).unwrap();
     let mut s = Session::with_new();
@@ -4127,7 +4127,7 @@ fn smartart_round_trips_through_pptx_as_a_diagram() {
 
     // The Text Pane works on the imported diagram, and a second round trip keeps the edit.
     let gid = g.id.0;
-    let path = std::env::temp_dir().join(format!("deckcraft-smartart-{}.pptx", std::process::id()));
+    let path = std::env::temp_dir().join(format!("freeholddeck-smartart-{}.pptx", std::process::id()));
     std::fs::write(&path, &bytes).unwrap();
     let mut s2 = Session::new();
     s2.execute("file.open", &json!({"path": path.to_string_lossy()})).unwrap();
@@ -4373,7 +4373,7 @@ fn notes_master_view_edits_and_saves() {
 #[test]
 fn a_png_export_records_the_slide_resolution() {
     let mut s = session();
-    let dir = std::env::temp_dir().join(format!("deckcraft-dpi-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeholddeck-dpi-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let png = dir.join("slide.png");
     s.execute("file.export", &json!({"path": png.to_str().unwrap(), "format": "png"})).unwrap();
@@ -4398,7 +4398,7 @@ fn a_png_export_can_leave_the_background_transparent() {
     let mut s = session();
     s.execute("shape.insert", &json!({"preset": "rect", "rect": [100, 100, 200, 100]})).unwrap();
     s.execute("design.background", &json!({"color": "#0000C8"})).unwrap();
-    let dir = std::env::temp_dir().join(format!("deckcraft-transparent-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeholddeck-transparent-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let read = |path: &std::path::Path| deckcraft_picture::load(&std::fs::read(path).unwrap()).unwrap().to_rgba8();
     let opaque = dir.join("opaque.png");
@@ -4879,8 +4879,8 @@ fn autocorrect_options_as_you_type() {
     s.execute("text.autocorrect", &json!({"sentenceCaps": false, "days": false})).unwrap();
     assert_eq!(typed(&mut s, "hello monday "), "hello monday ");
     // Your own entries, and deleting a built-in one.
-    s.execute("text.autocorrect", &json!({"add": ["dc", "DeckCraft"], "remove": "teh"})).unwrap();
-    assert_eq!(typed(&mut s, "dc teh "), "DeckCraft teh ");
+    s.execute("text.autocorrect", &json!({"add": ["dc", "Freehold Deck"], "remove": "teh"})).unwrap();
+    assert_eq!(typed(&mut s, "dc teh "), "Freehold Deck teh ");
     let v = s.execute("text.autocorrect", &json!({})).unwrap();
     let entries = v["entries"].as_array().unwrap();
     assert!(entries.iter().any(|e| e[0] == "dc"));
@@ -5072,13 +5072,13 @@ fn spelling_without_a_dictionary_falls_back_to_common_misspellings() {
 
 #[test]
 fn spelling_checks_each_run_in_its_language_and_learns_words() {
-    let dir = std::env::temp_dir().join(format!("deckcraft-userdic-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeholddeck-userdic-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     crate::spell::set_user_dictionary_path(dir.join("user.dic"));
     crate::spell::install("xx-ONE", crate::spell::Dictionary::parse(b"", b"2\nhello\nworld\n"));
     crate::spell::install("xx-TWO", crate::spell::Dictionary::parse(b"", b"2\nhallo\nwelt\n"));
     let mut s = session();
-    let r = s.execute("shape.insert", &json!({"preset": "rect", "rect": [100, 100, 300, 100], "text": "hello hallo deckcraft"})).unwrap();
+    let r = s.execute("shape.insert", &json!({"preset": "rect", "rect": [100, 100, 300, 100], "text": "hello hallo freeholddeck"})).unwrap();
     let id = deckcraft_model::ShapeId(r["id"].as_u64().unwrap() as u32);
     // The second word is in another language (as a PPTX run's `lang` gives it).
     s.edit(|doc, _| {
@@ -5101,10 +5101,10 @@ fn spelling_checks_each_run_in_its_language_and_learns_words() {
         .iter()
         .map(|w| (w["word"].as_str().unwrap().to_string(), w["lang"].as_str().unwrap().to_string(), w["start"].as_u64().unwrap()))
         .collect();
-    assert_eq!(words, vec![("deckcraft".to_string(), "xx-ONE".to_string(), 12)]);
-    s.execute("review.addToDictionary", &json!({"word": "deckcraft"})).unwrap();
+    assert_eq!(words, vec![("freeholddeck".to_string(), "xx-ONE".to_string(), 12)]);
+    s.execute("review.addToDictionary", &json!({"word": "freeholddeck"})).unwrap();
     assert!(s.execute("review.spelling", &json!({})).unwrap().as_array().unwrap().is_empty());
-    assert_eq!(std::fs::read_to_string(dir.join("user.dic")).unwrap(), "deckcraft\n");
+    assert_eq!(std::fs::read_to_string(dir.join("user.dic")).unwrap(), "freeholddeck\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -5202,7 +5202,7 @@ fn the_caret_takes_the_colour_of_the_text() {
         empty
     };
     // Dark text on the light theme, light text on the dark one: never black on a dark slide.
-    let (light, dark) = (caret("DeckCraft"), caret("Nocturne"));
+    let (light, dark) = (caret("Freehold Deck"), caret("Nocturne"));
     assert!(light.r < 0x60 && light.g < 0x60 && light.b < 0x60, "{light:?}");
     assert!(dark.r > 0xC0 && dark.g > 0xC0 && dark.b > 0xC0, "{dark:?}");
     // Text set to red gets a red caret.
@@ -5474,7 +5474,7 @@ fn three_d_reset_and_flat_shapes_drop_the_xml() {
 fn background_loads_are_adopted_through_a_command() {
     let mut src = Session::with_new();
     src.execute("slide.new", &json!({})).unwrap();
-    let path = std::env::temp_dir().join(format!("deckcraft-adopt-{}.deckcraft", std::process::id()));
+    let path = std::env::temp_dir().join(format!("freeholddeck-adopt-{}.free-deck", std::process::id()));
     let path = path.to_string_lossy().to_string();
     src.execute("file.saveAs", &json!({"path": path})).unwrap();
 
@@ -5767,7 +5767,7 @@ fn opening_a_file_caps_absurd_effect_sizes() {
         Ok(())
     })
     .unwrap();
-    for format in ["deckcraft", "pptx"] {
+    for format in ["free-deck", "pptx"] {
         let bytes = cmd::file::save_bytes(&s.doc().unwrap().doc, format).unwrap();
         let mut t = Session::new();
         t.execute("file.openBytes", &json!({"name": format!("fx.{format}"), "data": cmd::base64_encode(&bytes)})).unwrap();
@@ -5839,9 +5839,9 @@ fn opening_a_file_gives_repeated_shape_ids_fresh_ones() {
     })
     .unwrap();
     assert!(!s.doc().unwrap().doc.validate().is_empty(), "the deck repeats ids");
-    let bytes = cmd::file::save_bytes(&s.doc().unwrap().doc, "deckcraft").unwrap();
+    let bytes = cmd::file::save_bytes(&s.doc().unwrap().doc, "free-deck").unwrap();
     let mut t = Session::new();
-    t.execute("file.openBytes", &json!({"name": "dup.deckcraft", "data": cmd::base64_encode(&bytes)})).unwrap();
+    t.execute("file.openBytes", &json!({"name": "dup.free-deck", "data": cmd::base64_encode(&bytes)})).unwrap();
     let st = t.doc().unwrap();
     assert_eq!(st.doc.validate(), Vec::<String>::new());
     let slide = st.doc.slides.last().unwrap();
@@ -6699,7 +6699,7 @@ fn exporting_a_slide_again_overwrites_the_png_with_the_edit() {
     // A folder of this run's own: created exclusively (never one an earlier or parallel run left).
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let dir = (0..100)
-        .map(|k| std::env::temp_dir().join(format!("deckcraft-hh12-{}-{stamp}-{k}", std::process::id())))
+        .map(|k| std::env::temp_dir().join(format!("freeholddeck-hh12-{}-{stamp}-{k}", std::process::id())))
         .find(|d| std::fs::create_dir(d).is_ok())
         .expect("a fresh temporary folder");
     let _cleanup = Cleanup(dir.clone());
@@ -6736,7 +6736,7 @@ fn action_button_fill_follows_the_theme() {
 #[test]
 fn invalid_slide_index_never_falls_back_to_the_selection_in_export_commands() {
     let mut s = session();
-    let dir = std::env::temp_dir().join(format!("deckcraft-badslide-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeholddeck-badslide-{}", std::process::id()));
     let path = dir.join("a.png");
     for slide in [json!(-1), json!(1.5), json!("two")] {
         let r = s.execute("file.export", &json!({"path": path.to_string_lossy(), "slide": slide, "scale": 0.1}));
@@ -6858,7 +6858,7 @@ fn slide_master_view_rejects_invalid_indices() {
 
 #[test]
 fn save_to_image_path_is_an_error_not_zip_bytes() {
-    let dir = std::env::temp_dir().join(format!("deckcraft-save-img-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeholddeck-save-img-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for (cmd, name) in [("file.save", "a.png"), ("file.saveAs", "a.jpg"), ("file.save", "a.jpeg")] {
         let mut s = Session::new();
@@ -7009,7 +7009,7 @@ fn outline_export_skips_footer_date_and_slide_number() {
         &json!({"footer": true, "footerText": "Company Confidential", "slideNumber": true, "date": true, "dateText": "1 May 2026"}),
     )
     .unwrap();
-    let dir = std::env::temp_dir().join(format!("deckcraft-outline-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeholddeck-outline-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("deck.md");

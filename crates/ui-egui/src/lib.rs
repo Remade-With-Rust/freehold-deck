@@ -12,6 +12,9 @@
 pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.deckcraft.png")),
     accent: Some([0xf0, 0x7a, 0x1e]),
+    id: "freehold-deck",
+    name: "Freehold Deck",
+    developer: "Freehold",
     ..craft_update::suite::DECKCRAFT
 };
 
@@ -137,7 +140,7 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
         Some("Cmd+P"),
         "{layout?, perPage?, slides?, includeHidden?, frame?, paper?: letter|a4|legal|a3, orientation?: portrait|landscape}",
     ),
-    ("app.about", "About DeckCraft", None, "{}"),
+    ("app.about", "About Freehold Deck", None, "{}"),
     ("app.checkUpdates", "Check for Updates…", None, "{}"),
     ("app.palette", "Command Palette", Some("Cmd+Shift+P"), "{}"),
     ("app.preferences", "Preferences…", Some("Cmd+,"), "{}"),
@@ -157,7 +160,7 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
     ("app.qat", "Quick Access Toolbar", None, "{add: command id, params?, label?, icon?} | {remove: id, params?} | {reset: true} → [buttons]"),
     ("app.find", "Find…", Some("Cmd+F"), "{}"),
     ("app.replace", "Replace…", Some("Cmd+H"), "{}"),
-    ("app.links", "Community Links", None, "{}"),
+    ("app.links", "Help Links", None, "{}"),
 ];
 
 pub struct Perf {
@@ -338,6 +341,12 @@ pub struct SlideApp {
     /// The empty presentation host mode starts with ([`SlideApp::start_for_host`]), until the
     /// first file the page sends takes its place.
     host_start: Option<u64>,
+    /// Freehold: presentations (by uid) the page sent that Save can't write back in their own format
+    /// (an outline, an old `.deckcraft`, a repaired copy). Their Save goes to
+    /// `Services::host_save_no_target` for as long as they are open.
+    pub host_no_target: Vec<u64>,
+    /// Freehold: draw the title bar. A host page that draws its own (`?chrome=notitlebar`) turns it off.
+    pub chrome_title_bar: bool,
     /// Owner/generation/cause bookkeeping for the canvas text IME producer.
     ime_tracker: egui::ime_context::ImeContextTracker,
     /// Canvas IME geometry for this pass: the caret while editing, or the selected shape.

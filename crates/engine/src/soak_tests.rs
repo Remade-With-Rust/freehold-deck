@@ -123,7 +123,7 @@ fn soak(seed: u64, steps: usize) {
             panic!("documents {} slides {n}; seed {seed} step {step}; {log:?}", s.documents().len());
         }
         if step % 100 == 99 {
-            for format in ["deckcraft", "pptx"] {
+            for format in ["free-deck", "pptx"] {
                 let data =
                     s.execute("file.saveBytes", &json!({"format": format})).unwrap_or_else(|e| panic!("save {format}: {e}; seed {seed} step {step}"));
                 let b64 = data["data"].as_str().unwrap_or_default().to_string();

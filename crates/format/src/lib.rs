@@ -17,10 +17,28 @@ use std::sync::Arc;
 use deckcraft_model::text::{Paragraph, TextBody};
 use deckcraft_model::{LayoutType, Presentation, ShapeKind, defaults};
 
-pub const MIMETYPE: &str = "application/vnd.storyteller.deckcraft+zip";
+pub const MIMETYPE: &str = "application/vnd.mata.freehold-deck+zip";
+/// The mimetype DeckCraft wrote. Still read, never written.
+pub const OLD_MIMETYPE: &str = "application/vnd.storyteller.deckcraft+zip";
+/// The format id written into `presentation.json`.
+pub const FORMAT_ID: &str = "freehold-deck";
+/// The format id DeckCraft wrote. Still read, never written.
+pub const OLD_FORMAT_ID: &str = "deckcraft";
 /// Files written before the SlideCraft → DeckCraft rename (`.slidecraft`) are still read.
 pub const LEGACY_MIMETYPE: &str = concat!("application/vnd.storyteller.", "slide", "craft+zip");
-pub const EXTENSION: &str = "deckcraft";
+pub const EXTENSION: &str = "free-deck";
+/// The extensions DeckCraft saved under (`.slidecraft` before its own rename). Still opened; written
+/// only when a person names a file that way.
+pub const OLD_EXTENSIONS: &[&str] = &["deckcraft", "slidecraft"];
+
+/// Where Save writes a presentation opened from `path`: the same name under [`EXTENSION`] when it had
+/// an old extension and that name is free, else `path` itself. The old file is never changed.
+pub fn save_path_for(path: &str) -> String {
+    let p = std::path::Path::new(path);
+    let old = p.extension().and_then(std::ffi::OsStr::to_str).is_some_and(|x| OLD_EXTENSIONS.iter().any(|o| x.eq_ignore_ascii_case(o)));
+    let new = p.with_extension(EXTENSION);
+    if old && !new.exists() { new.to_string_lossy().into_owned() } else { path.to_string() }
+}
 /// Format version written into the manifest.
 pub const VERSION: u32 = 1;
 /// Largest entry we will inflate (guards against zip bombs).
@@ -51,7 +69,7 @@ impl Budget {
 
 #[derive(Debug, thiserror::Error)]
 pub enum FormatError {
-    #[error("not a DeckCraft file: {0}")]
+    #[error("not a Freehold Deck file: {0}")]
     NotOurs(String),
     #[error("damaged file: {0}")]
     Damaged(String),
@@ -82,7 +100,7 @@ pub fn save(p: &Presentation) -> Result<Vec<u8>> {
         let mut presentation = p.clone();
         let parts = chart_parts::separate(&mut presentation)?;
         let m =
-            Manifest { format: "deckcraft".into(), version: VERSION, generator: format!("DeckCraft {}", env!("CARGO_PKG_VERSION")), presentation };
+            Manifest { format: FORMAT_ID.into(), version: VERSION, generator: format!("Freehold Deck {}", env!("CARGO_PKG_VERSION")), presentation };
         let json = serde_json::to_vec(&finite::Finite(&m)).map_err(|e| FormatError::Write(e.to_string()))?;
         z.start_file("presentation.json", deflate).map_err(w)?;
         z.write_all(&json).map_err(|e| FormatError::Write(e.to_string()))?;
@@ -116,7 +134,7 @@ fn is_compressed(ct: &str) -> bool {
 
 /// Does this look like a `.deckcraft` file?
 pub fn sniff(bytes: &[u8]) -> bool {
-    bytes.starts_with(b"PK") && [MIMETYPE, LEGACY_MIMETYPE].iter().any(|m| bytes.windows(m.len()).take(200).any(|w| w == m.as_bytes()))
+    bytes.starts_with(b"PK") && [MIMETYPE, OLD_MIMETYPE, LEGACY_MIMETYPE].iter().any(|m| bytes.windows(m.len()).take(200).any(|w| w == m.as_bytes()))
 }
 
 #[cfg(test)]
@@ -177,7 +195,7 @@ fn load_within(bytes: &[u8], budget: Budget) -> Result<(Presentation, Vec<String
     }
     let json = read_entry_max(&mut z, "presentation.json", budget.manifest)?;
     let m = parse_manifest(&json)?;
-    if m.format != "deckcraft" {
+    if m.format != FORMAT_ID && m.format != OLD_FORMAT_ID {
         return Err(FormatError::NotOurs(m.format));
     }
     let mut p = m.presentation;
@@ -195,7 +213,7 @@ fn load_within(bytes: &[u8], budget: Budget) -> Result<(Presentation, Vec<String
         let name = format!("media/{}", item.id.0);
         let linked_only = item.link.is_some() && z.index_for_name(&name).is_none();
         if z.by_name(&name).is_ok_and(|f| f.size() > left) {
-            return Err(FormatError::Damaged("embedded media is larger than DeckCraft can open".into()));
+            return Err(FormatError::Damaged("embedded media is larger than Freehold Deck can open".into()));
         }
         // A failed read is charged for what it inflated, so later members can't reuse that budget.
         match read_entry_charged(&mut z, &name, &mut left) {

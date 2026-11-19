@@ -51,12 +51,33 @@ impl Remote {
                     s.set_read_timeout(Some(Duration::from_secs(90))).ok();
                     let read = s.try_clone()?;
                     self.conn = Some((BufReader::new(read), s));
+                    self.authenticate()?;
                     return Ok(());
                 }
                 Err(e) => last = e,
             }
         }
         Err(last)
+    }
+
+    /// The control channel's handshake (Freehold), when a token is known for this address. Only to this
+    /// machine: a token never goes to another host. Without one, the app refuses the first request and
+    /// says why.
+    fn authenticate(&mut self) -> std::io::Result<()> {
+        let local = self.addr.starts_with("127.0.0.1:") || self.addr.starts_with("localhost:");
+        let token = if local { deckcraft_engine::control_auth::client_token(&self.addr).ok() } else { None };
+        let (Some(token), Some((reader, writer))) = (token, self.conn.as_mut()) else { return Ok(()) };
+        writer.write_all(format!("{}\n", deckcraft_engine::control_auth::auth_line(0, &token)).as_bytes())?;
+        writer.flush()?;
+        let mut reply = Vec::new();
+        reader.by_ref().take(4096).read_until(b'\n', &mut reply)?;
+        let v: Value = serde_json::from_slice(&reply).unwrap_or(Value::Null);
+        if v.get("ok").and_then(Value::as_bool) == Some(true) {
+            return Ok(());
+        }
+        self.conn = None;
+        let why = v.get("error").and_then(Value::as_str).unwrap_or("authentication required").to_string();
+        Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, why))
     }
 
     /// Write one request line. A failure here means the app never got a complete line, so retrying is safe.
@@ -127,13 +148,13 @@ impl Backend for Remote {
             self.conn = None;
             self.send(&line).map_err(|e| {
                 self.conn = None;
-                format!("DeckCraft app at {} is not reachable: {e}", self.addr)
+                format!("Freehold Deck app at {} is not reachable: {e}", self.addr)
             })?;
         }
         self.receive(id).map_err(|e| {
             self.conn = None;
             format!(
-                "lost the reply from the DeckCraft app at {} ({e}); the command may or may not have run, check the document before retrying",
+                "lost the reply from the Freehold Deck app at {} ({e}); the command may or may not have run, check the document before retrying",
                 self.addr
             )
         })?
@@ -144,7 +165,7 @@ impl Backend for Remote {
     }
 
     fn describe(&self) -> String {
-        format!("connected to the DeckCraft app at {}", self.addr)
+        format!("connected to the Freehold Deck app at {}", self.addr)
     }
 }
 

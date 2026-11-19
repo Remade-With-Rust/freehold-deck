@@ -28,6 +28,10 @@ static ALLOC: rusty_alloc_api::RustyAlloc = rusty_alloc_api::RustyAlloc;
 
 #[cfg(target_arch = "wasm32")]
 mod host;
+mod host_open;
+#[cfg(target_arch = "wasm32")]
+mod pack_fonts;
+mod snapshot_pace;
 #[cfg(target_arch = "wasm32")]
 mod presenter;
 #[cfg(target_arch = "wasm32")]

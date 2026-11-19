@@ -569,7 +569,7 @@ mod tests {
     #[test]
     fn reused_grouped_table_styles_survive_native_and_pptx_round_trips_and_undo() {
         for (name, bytes) in [
-            ("source.deckcraft", deckcraft_format::save(&styled_table_presentation(CUSTOM_STYLE, "FF0000")).expect("native source")),
+            ("source.free-deck", deckcraft_format::save(&styled_table_presentation(CUSTOM_STYLE, "FF0000")).expect("native source")),
             ("source.pptx", deckcraft_pptx::export(&styled_table_presentation(CUSTOM_STYLE, "FF0000")).expect("pptx source")),
         ] {
             let data = super::super::base64_encode(&bytes);
@@ -584,8 +584,8 @@ mod tests {
             let doc = &session.doc().expect("doc").doc;
             assert!(doc.table_styles.iter().all(|style| style.id != CUSTOM_STYLE));
             session.execute("edit.redo", &json!({})).expect("redo reuse");
-            let bytes = crate::cmd::file::save_bytes(&session.doc().expect("doc").doc, "deckcraft").expect("save destination");
-            let reopened = crate::cmd::file::open_presentation("destination.deckcraft", &bytes).expect("reopen destination");
+            let bytes = crate::cmd::file::save_bytes(&session.doc().expect("doc").doc, "free-deck").expect("save destination");
+            let reopened = crate::cmd::file::open_presentation("destination.free-deck", &bytes).expect("reopen destination");
             assert!(reopened.table_styles.iter().any(|style| style.id == CUSTOM_STYLE));
             assert_eq!(first_table_style(&reopened.slides.get(1).expect("reused slide").shapes).as_deref(), Some(CUSTOM_STYLE));
         }
@@ -604,7 +604,7 @@ mod tests {
             })
             .expect("seed identical definition");
         identical
-            .execute("slide.reuse", &json!({"data": super::super::base64_encode(&source_bytes), "name": "source.deckcraft", "slides": [0]}))
+            .execute("slide.reuse", &json!({"data": super::super::base64_encode(&source_bytes), "name": "source.free-deck", "slides": [0]}))
             .expect("reuse identical definition");
         let doc = &identical.doc().expect("doc").doc;
         assert_eq!(doc.table_styles.iter().filter(|style| style.id == CUSTOM_STYLE).count(), 1);
@@ -625,7 +625,7 @@ mod tests {
             })
             .expect("seed conflicting definition");
         conflicting
-            .execute("slide.reuse", &json!({"data": super::super::base64_encode(&source_bytes), "name": "source.deckcraft", "slides": [0]}))
+            .execute("slide.reuse", &json!({"data": super::super::base64_encode(&source_bytes), "name": "source.free-deck", "slides": [0]}))
             .expect("reuse conflicting definition");
         let doc = &conflicting.doc().expect("doc").doc;
         assert_eq!(first_table_style(&doc.slides.first().expect("destination slide").shapes).as_deref(), Some(CUSTOM_STYLE));
@@ -689,7 +689,7 @@ mod tests {
                 Ok(())
             })
             .expect("destination size");
-        session.execute("slide.reuse", &json!({"data": data, "name": "source.deckcraft", "slides": [0], "keepFormatting": true})).expect("reuse");
+        session.execute("slide.reuse", &json!({"data": data, "name": "source.free-deck", "slides": [0], "keepFormatting": true})).expect("reuse");
 
         let doc = &session.doc().expect("doc").doc;
         let reused = doc.slides.get(1).expect("reused slide");
@@ -719,7 +719,7 @@ mod tests {
         assert_ne!(reused.id, slide_id);
 
         let saved = deckcraft_format::save(&doc.clone()).expect("destination save");
-        let reopened = crate::cmd::file::open_presentation("destination.deckcraft", &saved).expect("destination reopen");
+        let reopened = crate::cmd::file::open_presentation("destination.free-deck", &saved).expect("destination reopen");
         let reopened_shape = reopened.slides.get(1).and_then(|s| s.shapes.first()).and_then(|s| s.xfrm);
         assert_eq!(reopened_shape, Some(Xfrm::new(400.0, 200.0, 100.0, 50.0)));
     }
@@ -779,7 +779,7 @@ mod tests {
         let mut s = Session::with_new();
         let own = vec![1u8, 2, 3];
         let own_id = s.edit(|doc, _| Ok(doc.add_media("own.bin", "application/octet-stream", own.clone()).expect("media"))).expect("own media");
-        s.execute("slide.reuse", &json!({"data": super::super::base64_encode(&bytes), "name": "src.deckcraft", "slides": [0]})).expect("reuse");
+        s.execute("slide.reuse", &json!({"data": super::super::base64_encode(&bytes), "name": "src.free-deck", "slides": [0]})).expect("reuse");
         let doc = &s.doc().expect("doc").doc;
         assert_eq!(doc.media(own_id).map(|m| m.data.as_slice() == own.as_slice()), Some(true), "own media untouched");
         let reused = doc.slides.get(1).expect("reused slide");
@@ -834,7 +834,7 @@ mod tests {
             sl.shapes = vec![Shape { id: ShapeId(9004), click: Some(link_to(id(0))), ..Default::default() }];
         }
         let bytes = deckcraft_format::save(&src).expect("save");
-        let reopened = crate::cmd::file::open_presentation("src.deckcraft", &bytes).expect("open");
+        let reopened = crate::cmd::file::open_presentation("src.free-deck", &bytes).expect("open");
         let left_behind = reopened.slides.get(2).map(|s| s.id).expect("third slide");
 
         let mut s = Session::with_new();
@@ -842,7 +842,7 @@ mod tests {
             s.execute("slide.new", &json!({})).expect("new");
         }
         let out = s
-            .execute("slide.reuse", &json!({"data": super::super::base64_encode(&bytes), "name": "src.deckcraft", "slides": [0, 1]}))
+            .execute("slide.reuse", &json!({"data": super::super::base64_encode(&bytes), "name": "src.free-deck", "slides": [0, 1]}))
             .expect("reuse");
         let new: Vec<SlideId> = serde_json::from_value(out.get("ids").cloned().unwrap_or_default()).expect("ids");
         let doc = &s.doc().expect("doc").doc;
@@ -874,11 +874,11 @@ mod tests {
         }
         let last_slide = src.doc().expect("doc").doc.slides.len() - 1;
         src.execute("slide.hide", &json!({"index": last_slide})).expect("hide");
-        let bytes = crate::cmd::file::save_bytes(&src.doc().expect("doc").doc, "deckcraft").expect("save");
+        let bytes = crate::cmd::file::save_bytes(&src.doc().expect("doc").doc, "free-deck").expect("save");
         let data = super::super::base64_encode(&bytes);
 
         let mut s = Session::with_new();
-        let listed = s.execute("slide.reuseList", &json!({"data": data, "name": "src.deckcraft"})).expect("list");
+        let listed = s.execute("slide.reuseList", &json!({"data": data, "name": "src.free-deck"})).expect("list");
         let slides = listed["slides"].as_array().expect("slides");
         let title = |i: usize| slides.iter().find(|x| x["index"] == i).and_then(|x| x["title"].as_str()).unwrap_or_default().to_string();
         assert!(slides.len() >= 3);
@@ -888,7 +888,7 @@ mod tests {
         assert_eq!(s.doc().expect("doc").doc.slides.len(), 1, "listing changes nothing");
 
         let last = slides.len() - 1;
-        s.execute("slide.reuse", &json!({"data": data, "name": "src.deckcraft", "slides": [last - 2, last]})).expect("reuse");
+        s.execute("slide.reuse", &json!({"data": data, "name": "src.free-deck", "slides": [last - 2, last]})).expect("reuse");
         let titles: Vec<String> = s.doc().expect("doc").doc.slides.iter().map(|x| x.title()).collect();
         assert!(titles.iter().any(|t| t == "Alpha") && titles.iter().any(|t| t == "Gamma"));
         assert!(!titles.iter().any(|t| t == "Beta"), "a slide that was not picked stays out");

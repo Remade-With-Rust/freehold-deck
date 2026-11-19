@@ -1,0 +1,6 @@
+# Written by brandkit. zip 3's extract advisories (0367, 0368, 0369, 0429) are in zip's extract functions, which Deck
+# never calls: it reads entries into memory (a `forbid` on `.extract(` guards it). -0545 is in zip's AES decryption,
+# which Deck's zip is built without (features: deflate only); -0548 is in ZipStreamReader, which Deck never uses.
+# Both were published after -2 and found by -3's audit. Remove these when upstream moves to zip 9.
+[advisories]
+ignore = ["RUSTSEC-2026-0367", "RUSTSEC-2026-0368", "RUSTSEC-2026-0369", "RUSTSEC-2026-0429", "RUSTSEC-2026-0545", "RUSTSEC-2026-0548"]

@@ -46,7 +46,7 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
     let mut attempts = 0;
     let (tmp, mut file) = loop {
         // A short fixed-size name: appending to the target's name could exceed the file name limit.
-        let tmp_name = format!(".deckcraft.{}.{}.saving", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed));
+        let tmp_name = format!(".free-deck.{}.{}.saving", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed));
         let tmp = target_path.with_file_name(tmp_name);
         // The sibling must pass the same check: when `path` is the write root itself it lands outside.
         crate::file_access::check_write(&tmp.to_string_lossy())?;

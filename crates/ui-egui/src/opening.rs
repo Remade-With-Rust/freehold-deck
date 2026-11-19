@@ -135,7 +135,7 @@ mod tests {
         for _ in 1..slides {
             s.execute("slide.new", &serde_json::json!({})).unwrap();
         }
-        let path = std::env::temp_dir().join(format!("deckcraft-opening-{}-{name}.deckcraft", std::process::id()));
+        let path = std::env::temp_dir().join(format!("deckcraft-opening-{}-{name}.free-deck", std::process::id()));
         let path = path.to_string_lossy().to_string();
         s.execute("file.saveAs", &serde_json::json!({"path": path})).unwrap();
         path
