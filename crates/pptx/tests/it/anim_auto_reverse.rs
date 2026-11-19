@@ -24,7 +24,19 @@ fn deck_with(effect: &str, behaviour: &str) -> Vec<bool> {
             let xml = String::from_utf8(d).expect("utf8");
             let at = xml.find(behaviour).expect("behaviour written");
             let cb = at + xml[at..].find("<p:cTn ").expect("behaviour node");
-            d = format!("{}<p:cTn autoRev=\"1\" {}", &xml[..cb], &xml[cb + "<p:cTn ".len()..]).into_bytes();
+            // Set autoRev on that node: replace the attribute when the export already wrote one (a
+            // second `autoRev` would make the part not well-formed, which the XML parser refuses),
+            // insert it otherwise.
+            let tag_end = cb + xml[cb..].find('>').expect("tag end");
+            d = match xml[cb..tag_end].find(" autoRev=\"") {
+                Some(a) => {
+                    let v = cb + a + " autoRev=\"".len();
+                    let q = v + xml[v..].find('"').expect("value end");
+                    format!("{}1{}", &xml[..v], &xml[q..])
+                }
+                None => format!("{}<p:cTn autoRev=\"1\" {}", &xml[..cb], &xml[cb + "<p:cTn ".len()..]),
+            }
+            .into_bytes();
         }
         out.start_file(name, zip::write::SimpleFileOptions::default()).expect("start");
         out.write_all(&d).expect("write");

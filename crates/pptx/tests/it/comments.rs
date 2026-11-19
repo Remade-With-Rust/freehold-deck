@@ -238,8 +238,29 @@ fn modern_only_package_imports() {
 /// namespace-well-formed (issue #974, the modern comments part used `a:` without declaring it).
 #[test]
 fn every_written_xml_part_binds_its_prefixes() {
-    use quick_xml::events::Event;
-    use quick_xml::name::ResolveResult;
+    /// The parser's errors and warnings (an unbound prefix is a namespace error, which doesn't end
+    /// the parse), with the parse's own result.
+    #[derive(Default)]
+    struct Problems(Vec<String>);
+    impl rusty_xml::SaxHandler for Problems {
+        fn warning(&mut self, msg: &str) {
+            self.0.push(msg.to_string());
+        }
+        fn error(&mut self, msg: &str) {
+            self.0.push(msg.to_string());
+        }
+    }
+    let problems = |data: &[u8]| {
+        let mut p = Problems::default();
+        if let Err(e) = rusty_xml::xml_sax_parse_memory(data, rusty_xml::default_parse_options(), &mut p) {
+            p.0.push(format!("not well-formed: {e}"));
+        }
+        p.0
+    };
+    // The check itself sees an unbound element or attribute prefix.
+    assert!(!problems(b"<a:x/>").is_empty());
+    assert!(!problems(b"<x r:id=\"1\"/>").is_empty());
+    assert!(problems(b"<a:x xmlns:a=\"u\" xmlns:r=\"v\" r:id=\"1\"/>").is_empty());
 
     let bytes = deckcraft_pptx::export(&deck()).expect("export");
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).expect("zip");
@@ -253,26 +274,8 @@ fn every_written_xml_part_binds_its_prefixes() {
         let mut data = vec![];
         f.read_to_end(&mut data).expect("read");
         modern += usize::from(name.contains("modernComment"));
-        let mut r = quick_xml::NsReader::from_reader(data.as_slice());
-        loop {
-            match r.read_resolved_event() {
-                Ok((ns, Event::Start(e) | Event::Empty(e))) => {
-                    assert!(!matches!(ns, ResolveResult::Unknown(_)), "{name}: unbound prefix on <{}>", String::from_utf8_lossy(e.name().as_ref()));
-                    for attr in e.attributes() {
-                        let attr = attr.unwrap_or_else(|err| panic!("{name}: bad attribute: {err}"));
-                        let (ns, _) = r.resolver().resolve_attribute(attr.key);
-                        assert!(
-                            !matches!(ns, ResolveResult::Unknown(_)),
-                            "{name}: unbound prefix on attribute {}",
-                            String::from_utf8_lossy(attr.key.as_ref())
-                        );
-                    }
-                }
-                Ok((_, Event::Eof)) => break,
-                Ok(_) => {}
-                Err(e) => panic!("{name}: not well-formed: {e}"),
-            }
-        }
+        let found = problems(&data);
+        assert!(found.is_empty(), "{name}: {found:?}");
     }
     assert!(modern > 0, "the deck should write a modern comments part");
 }

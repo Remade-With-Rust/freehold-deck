@@ -1,12 +1,12 @@
-//! A small, bounded XML DOM over quick-xml for reading parts, plus an escaping string builder for
-//! writing them.
+//! A small, bounded XML DOM over rusty_xml (its SAX parser, no tree of its own) for reading parts,
+//! plus an escaping string builder for writing them.
 //!
 //! Reading is lenient about namespaces: elements and attributes are matched by local name, which is
 //! how real-world files are best understood (prefixes are conventional and stable in practice).
 
 use std::fmt::Write as _;
 
-use quick_xml::events::Event;
+use rusty_xml::{SaxAttr, SaxHandler};
 
 use crate::PptxError;
 
@@ -221,86 +221,26 @@ pub fn parse(bytes: &[u8]) -> Result<Doc, PptxError> {
     } else {
         bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes)
     };
-    let mut reader = quick_xml::Reader::from_reader(bytes);
+    // rusty_xml's SAX parser, building our own DOM. Network and external entities stay off (its
+    // defaults); `NO_TREE` keeps it from building a tree of its own. The parser does what the
+    // quick-xml reader left to us: entity and character references, attribute-value
+    // normalization, and XML 1.0 §2.11 line ends (a literal CR LF or lone CR reads as LF, a `&#13;`
+    // reference stays a CR).
+    let mut b = Builder::default();
+    let opts = rusty_xml::default_parse_options() | rusty_xml::XML_PARSE_NO_TREE;
+    let parsed = rusty_xml::xml_sax_parse_memory(bytes, opts, &mut b);
+    if let Some(e) = b.error {
+        return Err(PptxError::Xml(e.into()));
+    }
+    let Builder { mut stack, mut root, .. } = b;
+    // A parse that stopped early (a truncated or damaged part): fold up the unclosed elements so the
+    // content before the damage is still usable, as before.
+    if let Err(e) = parsed
+        && root.is_none()
+        && stack.is_empty()
     {
-        let c = reader.config_mut();
-        c.trim_text(false);
-        c.check_end_names = false;
-        c.allow_unmatched_ends = true;
-        c.expand_empty_elements = false;
+        return Err(PptxError::Xml(e.to_string()));
     }
-    let mut stack: Vec<El> = vec![];
-    let mut root: Option<El> = None;
-    let mut nodes = 0usize;
-    let mut buf = Vec::new();
-    loop {
-        let ev = reader.read_event_into(&mut buf).map_err(|e| PptxError::Xml(format!("{e}")))?;
-        match ev {
-            Event::Start(b) | Event::Empty(b) if root.is_some() => {
-                // Content after the root element: ignore.
-                let _ = b;
-            }
-            Event::Start(b) => {
-                nodes += 1;
-                if nodes > MAX_NODES || stack.len() >= MAX_DEPTH {
-                    return Err(PptxError::Xml("document too large or too deeply nested".into()));
-                }
-                stack.push(start_el(&b, &reader));
-            }
-            Event::Empty(b) => {
-                nodes += 1;
-                if nodes > MAX_NODES {
-                    return Err(PptxError::Xml("document too large".into()));
-                }
-                let el = start_el(&b, &reader);
-                match stack.last_mut() {
-                    Some(p) => p.children.push(Node::El(el)),
-                    None => root = Some(el),
-                }
-            }
-            Event::End(_) => {
-                if let Some(el) = stack.pop() {
-                    match stack.last_mut() {
-                        Some(p) => p.children.push(Node::El(el)),
-                        None => root = Some(el),
-                    }
-                }
-            }
-            Event::Text(t) => {
-                if let Some(p) = stack.last_mut() {
-                    let s = t.decode().map(|c| c.into_owned()).unwrap_or_default();
-                    push_text(p, &line_ends(s));
-                }
-            }
-            Event::CData(t) => {
-                if let Some(p) = stack.last_mut() {
-                    let s = String::from_utf8_lossy(&t).into_owned();
-                    push_text(p, &line_ends(s));
-                }
-            }
-            Event::GeneralRef(r) => {
-                if let Some(p) = stack.last_mut() {
-                    let s = if r.is_char_ref() {
-                        r.resolve_char_ref().ok().flatten().map(String::from).unwrap_or_default()
-                    } else {
-                        match r.decode().map(|c| c.into_owned()).unwrap_or_default().as_str() {
-                            "amp" => "&".into(),
-                            "lt" => "<".into(),
-                            "gt" => ">".into(),
-                            "quot" => "\"".into(),
-                            "apos" => "'".into(),
-                            _ => String::new(),
-                        }
-                    };
-                    push_text(p, &s);
-                }
-            }
-            Event::Eof => break,
-            _ => {}
-        }
-        buf.clear();
-    }
-    // Unclosed elements (truncated document): fold them up so partial content is still usable.
     while let Some(el) = stack.pop() {
         match stack.last_mut() {
             Some(p) => p.children.push(Node::El(el)),
@@ -311,10 +251,66 @@ pub fn parse(bytes: &[u8]) -> Result<Doc, PptxError> {
     Ok(Doc { root })
 }
 
-/// XML 1.0 §2.11: a literal CR LF or lone CR in the document reads as LF. A `&#13;` reference is
-/// not literal and reaches `push_text` through `GeneralRef`, so it stays a CR.
-fn line_ends(s: String) -> String {
-    if s.contains('\r') { s.replace("\r\n", "\n").replace('\r', "\n") } else { s }
+/// SAX events into our DOM, with the depth and size bounds.
+#[derive(Default)]
+struct Builder {
+    stack: Vec<El>,
+    root: Option<El>,
+    nodes: usize,
+    error: Option<&'static str>,
+}
+
+/// `prefix:local`, as written.
+fn qname(prefix: Option<&str>, local: &str) -> String {
+    match prefix {
+        Some(p) if !p.is_empty() => format!("{p}:{local}"),
+        _ => local.to_string(),
+    }
+}
+
+impl SaxHandler for Builder {
+    fn start_element_ns(&mut self, local: &str, prefix: Option<&str>, _uri: Option<&str>, namespaces: &[(Option<String>, String)], attributes: &[SaxAttr], _nb_defaulted: i32) {
+        if self.root.is_some() {
+            // Content after the root element: ignore.
+            return;
+        }
+        self.nodes += 1;
+        if self.nodes > MAX_NODES || self.stack.len() >= MAX_DEPTH {
+            self.error = Some("document too large or too deeply nested");
+            return;
+        }
+        let mut attrs = Vec::with_capacity(namespaces.len() + attributes.len());
+        for (p, uri) in namespaces {
+            attrs.push((p.as_deref().map_or_else(|| "xmlns".to_string(), |p| format!("xmlns:{p}")), uri.clone()));
+        }
+        for a in attributes {
+            attrs.push((qname(a.prefix.as_deref(), &a.local), a.value.clone()));
+        }
+        self.stack.push(El { name: qname(prefix, local), attrs, children: vec![] });
+    }
+
+    fn end_element_ns(&mut self, _local: &str, _prefix: Option<&str>, _uri: Option<&str>) {
+        if let Some(el) = self.stack.pop() {
+            match self.stack.last_mut() {
+                Some(p) => p.children.push(Node::El(el)),
+                None => self.root = Some(el),
+            }
+        }
+    }
+
+    fn characters(&mut self, data: &str) {
+        if let Some(p) = self.stack.last_mut() {
+            push_text(p, data);
+        }
+    }
+
+    fn cdata_block(&mut self, data: &str) {
+        self.characters(data);
+    }
+
+    fn stop_requested(&self) -> bool {
+        self.error.is_some()
+    }
 }
 
 fn push_text(p: &mut El, s: &str) {
@@ -328,26 +324,12 @@ fn push_text(p: &mut El, s: &str) {
     }
 }
 
-fn start_el(b: &quick_xml::events::BytesStart, reader: &quick_xml::Reader<&[u8]>) -> El {
-    let name = String::from_utf8_lossy(b.name().as_ref()).into_owned();
-    let mut attrs = vec![];
-    for a in b.attributes().with_checks(false).flatten() {
-        let k = String::from_utf8_lossy(a.key.as_ref()).into_owned();
-        let v = a
-            .decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, reader.decoder())
-            .map(|c| c.into_owned())
-            .unwrap_or_else(|_| String::from_utf8_lossy(&a.value).into_owned());
-        attrs.push((k, v));
-    }
-    El { name, attrs, children: vec![] }
-}
-
 fn decode_utf16(bytes: &[u8]) -> String {
     let le = bytes.starts_with(&[0xFF, 0xFE]);
     let units: Vec<u16> =
         bytes.get(2..).unwrap_or(&[]).as_chunks::<2>().0.iter().map(|c| if le { u16::from_le_bytes(*c) } else { u16::from_be_bytes(*c) }).collect();
     let s = String::from_utf16_lossy(&units);
-    // Drop the encoding declaration so quick-xml reads it as UTF-8.
+    // Drop the encoding declaration so the parser reads it as UTF-8.
     match s.strip_prefix("<?xml").and_then(|r| r.find("?>").map(|i| i + 7)) {
         Some(end) => s.get(end..).unwrap_or("").to_string(),
         None => s,
