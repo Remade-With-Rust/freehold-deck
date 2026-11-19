@@ -26,12 +26,12 @@ use crate::{DocState, EngineError, Result, Session};
 pub fn default_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     if cfg!(target_os = "macos") {
-        return home.map(|h| h.join("Library/Application Support/DeckCraft/Recovery"));
+        return home.map(|h| h.join("Library/Application Support/Freehold Deck/Recovery"));
     }
     if cfg!(target_os = "windows") {
-        return std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("DeckCraft").join("Recovery"));
+        return std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Freehold Deck").join("Recovery"));
     }
-    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home.map(|h| h.join(".local/share"))).map(|d| d.join("deckcraft/recovery"))
+    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home.map(|h| h.join(".local/share"))).map(|d| d.join("Freehold Deck/recovery"))
 }
 
 /// Uids and instance ids stay below 2^53 so they survive JSON numbers read as `f64`.
@@ -116,7 +116,7 @@ fn read_regular(p: &Path, max: u64) -> Option<Vec<u8>> {
 }
 
 fn files(dir: &Path, uid: u64) -> (PathBuf, PathBuf) {
-    (dir.join(format!("{uid}.deckcraft")), dir.join(format!("{uid}.json")))
+    (dir.join(format!("{uid}.free-deck")), dir.join(format!("{uid}.json")))
 }
 
 fn now_secs() -> u64 {
@@ -164,7 +164,7 @@ pub fn list(dir: &Path) -> Vec<(u64, Value)> {
     let Ok(rd) = std::fs::read_dir(dir) else { return out };
     for e in rd.flatten() {
         let p = e.path();
-        if p.extension().and_then(std::ffi::OsStr::to_str) != Some("deckcraft") {
+        if p.extension().and_then(std::ffi::OsStr::to_str) != Some("free-deck") {
             continue;
         }
         if !std::fs::metadata(&p).is_ok_and(|m| m.is_file()) {
@@ -295,7 +295,7 @@ mod tests {
         assert!(open(&mut s3, &dir).unwrap().is_empty());
         // Saving the recovered presentation drops the entry.
         s3.recovery_dir = Some(dir.clone());
-        let path = dir.join("saved.deckcraft");
+        let path = dir.join("saved.free-deck");
         s3.execute("file.saveAs", &json!({"path": path.to_string_lossy()})).unwrap();
         assert!(list(&dir).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
@@ -354,7 +354,7 @@ mod tests {
     fn corrupt_entries_are_skipped() {
         let dir = temp("recovery-corrupt");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("7.deckcraft"), b"not a presentation").unwrap();
+        std::fs::write(dir.join("7.free-deck"), b"not a presentation").unwrap();
         std::fs::write(dir.join("7.json"), b"[1, 2]").unwrap();
         let mut s = Session::new();
         assert!(open(&mut s, &dir).unwrap().is_empty());
@@ -376,12 +376,12 @@ mod tests {
         save(&s, &dir).unwrap();
         let (good, _) = files(&dir, s.doc().unwrap().uid);
         for i in 1..=(MAX_REOPEN as u64 + 3) {
-            std::fs::copy(&good, dir.join(format!("{}.deckcraft", 100_000 + i))).unwrap();
+            std::fs::copy(&good, dir.join(format!("{}.free-deck", 100_000 + i))).unwrap();
         }
-        for name in ["5.deckcraft", "6.json"] {
+        for name in ["5.free-deck", "6.json"] {
             let _ = std::process::Command::new("mkfifo").arg(dir.join(name)).status();
         }
-        std::fs::write(dir.join("6.deckcraft"), std::fs::read(&good).unwrap()).unwrap();
+        std::fs::write(dir.join("6.free-deck"), std::fs::read(&good).unwrap()).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let d = dir.clone();
         std::thread::spawn(move || {

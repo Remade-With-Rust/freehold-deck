@@ -426,8 +426,11 @@ struct AlbumMark {
     theme: String,
 }
 
+/// The album mark DeckCraft wrote. Still read, never written.
+const OLD_ALBUM_MARK: &str = "deckcraft-album:";
+
 fn parse_album_mark(raw: &str) -> Option<AlbumMark> {
-    let rest = raw.strip_prefix("deckcraft-album:")?;
+    let rest = raw.strip_prefix("freehold-deck-album:").or_else(|| raw.strip_prefix(OLD_ALBUM_MARK))?;
     let (id_str, rest) = rest.split_once(';').unwrap_or((rest, ""));
     let id = id_str.parse::<u32>().ok().filter(|id| *id != 0)?;
     let mut mark = AlbumMark { id, layout: String::new(), frame: String::new(), captions: false, grayscale: false, theme: String::new() };
@@ -450,7 +453,7 @@ fn parse_album_mark(raw: &str) -> Option<AlbumMark> {
 fn album_marker(id: u32, opts: &AlbumOpts) -> String {
     let theme = opts.theme.as_deref().unwrap_or("");
     format!(
-        "deckcraft-album:{id};layout={};frame={};captions={};gray={};theme={theme}",
+        "freehold-deck-album:{id};layout={};frame={};captions={};gray={};theme={theme}",
         opts.layout_key,
         opts.frame_key,
         if opts.captions { 1 } else { 0 },
@@ -465,7 +468,7 @@ fn stamp_album_slide(s: &mut Session, album_id: u32, opts: &AlbumOpts) -> Result
             return Err(bad("insert.photoAlbum", "no slide to mark"));
         };
         let slide = std::sync::Arc::make_mut(slide);
-        if slide.raw_ext.as_deref().is_none_or(|ext| ext.starts_with("deckcraft-album:")) {
+        if slide.raw_ext.as_deref().is_none_or(|ext| ext.starts_with("freehold-deck-album:") || ext.starts_with(OLD_ALBUM_MARK)) {
             slide.raw_ext = Some(marker);
         }
         slide.name = "Photo Album".into();
@@ -628,7 +631,7 @@ fn album_seed(s: &Session) -> Result<Value> {
     let st = s.doc()?;
     let slides: Vec<&deckcraft_model::Slide> =
         ids.iter().filter_map(|sid| u32::try_from(*sid).ok()).filter_map(|n| st.doc.slide(deckcraft_model::SlideId(n))).collect();
-    let theme_now = st.doc.masters.first().map(|m| m.theme.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "DeckCraft".into());
+    let theme_now = st.doc.masters.first().map(|m| m.theme.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Freehold Deck".into());
     let inferred = infer_album(&slides, &theme_now);
     let mark = slides.first().and_then(|sl| sl.raw_ext.as_deref().and_then(parse_album_mark));
     let (layout, frame, captions, grayscale, theme) = if let Some(mark) = mark {
@@ -715,4 +718,17 @@ fn insert_album(s: &mut Session, items: Vec<AlbumItem>, opts: &AlbumOpts, at: Op
     }
     s.execute("slide.go", &json!({"index": first}))?;
     Ok(json!({"slides": slides, "first": first, "pictures": pictures, "album": album_id}))
+}
+
+#[cfg(test)]
+mod freehold_tests {
+    use super::*;
+
+    #[test]
+    fn an_album_deckcraft_marked_still_reads_and_a_new_one_says_freehold() {
+        let old = parse_album_mark(concat!("deck", "craft-album:7;layout=4;frame=simple;captions=1;gray=0;theme=")).expect("old mark");
+        assert_eq!((old.id, old.layout.as_str(), old.captions), (7, "4", true));
+        assert_eq!(parse_album_mark("freehold-deck-album:9").map(|m| m.id), Some(9));
+        assert!(parse_album_mark("someone-else-album:9").is_none());
+    }
 }

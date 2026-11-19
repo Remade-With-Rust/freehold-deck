@@ -74,14 +74,14 @@ impl eframe::App for App {
 /// The per-user settings directory: `ui.json`, `prefs.json` and `logs/` live here.
 fn config_dir() -> Option<std::path::PathBuf> {
     if cfg!(target_os = "macos") {
-        std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Library/Application Support/DeckCraft"))
+        std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Library/Application Support/Freehold Deck"))
     } else if cfg!(windows) {
-        std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("DeckCraft"))
+        std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("Freehold Deck"))
     } else {
         std::env::var_os("XDG_CONFIG_HOME")
             .map(std::path::PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
-            .map(|c| c.join("deckcraft"))
+            .map(|c| c.join("Freehold Deck"))
     }
 }
 
@@ -127,8 +127,8 @@ fn services(native_wayland: bool) -> Services {
                 "video" => d.add_filter("Video", &["mp4", "m4v", "mov", "webm", "mkv", "wmv"]),
                 "theme" => d.add_filter("Themes and presentations", &["thmx", "pptx", "potx", "ppsx"]).add_filter("Office Theme", &["thmx"]),
                 _ => d
-                    .add_filter("Presentations", &["deckcraft", "pptx", "potx", "ppsx"])
-                    .add_filter("DeckCraft", &["deckcraft"])
+                    .add_filter("Presentations", &["free-deck", "deckcraft", "slidecraft", "pptx", "potx", "ppsx"])
+                    .add_filter("Freehold Deck", &["free-deck", "deckcraft", "slidecraft"])
                     .add_filter("PowerPoint", &["pptx", "potx", "ppsx"])
                     .add_filter("Outline", &["txt", "md"]),
             };
@@ -156,10 +156,10 @@ fn display_count(window: &winit::window::Window) -> Option<usize> {
     (n > 0).then_some(n)
 }
 
-const APP_ID: &str = "ai.storyteller.deckcraft";
+const APP_ID: &str = "network.mata.freehold.deck";
 
 const USAGE: &str = "\
-Usage: deckcraft [--control PORT] [--sample] [--show] [FILE...]
+Usage: freehold-deck [--control PORT] [--sample] [--show] [FILE...]
 
   --control PORT  JSON control server on 127.0.0.1:PORT
   --sample        open the sample presentation
@@ -210,7 +210,7 @@ fn main() -> eframe::Result {
     let logger = logging::install();
     if let Some(done) = craft_update::self_update::finish(&deckcraft_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>()) {
         if let Err(e) = done {
-            eprintln!("DeckCraft update helper failed: {e}");
+            eprintln!("Freehold Deck update helper failed: {e}");
             std::process::exit(1);
         }
         return Ok(());
@@ -222,12 +222,12 @@ fn main() -> eframe::Result {
                 return Ok(());
             }
             Startup::Version => {
-                println!("deckcraft {}", env!("CARGO_PKG_VERSION"));
+                println!("freehold-deck {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             Startup::Run { control_port, files, sample, show } => (control_port, files, sample, show),
         };
-    log::info!("DeckCraft {} ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    log::info!("Freehold Deck {} ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
     // The log file lives under the settings directory; opened after the arguments, so `--help` and
     // `--version` leave no file behind. Records logged until now are written to it first.
     if let Some(logger) = logger {
@@ -242,7 +242,7 @@ fn main() -> eframe::Result {
     }
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("DeckCraft")
+            .with_title("Freehold Deck")
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([900.0, 560.0])
             .with_drag_and_drop(true)
@@ -262,7 +262,7 @@ fn main() -> eframe::Result {
         display::Choice::None => {
             // winit's own error says little to someone who started DeckCraft from a console.
             log::error!("no display: DISPLAY and WAYLAND_DISPLAY are not set");
-            eprintln!("DeckCraft needs a graphical session: neither DISPLAY nor WAYLAND_DISPLAY is set.");
+            eprintln!("Freehold Deck needs a graphical session: neither DISPLAY nor WAYLAND_DISPLAY is set.");
             false
         }
     };
@@ -288,7 +288,7 @@ fn main() -> eframe::Result {
     #[cfg(target_os = "macos")]
     let apple_events = &apple_events;
     eframe::run_native(
-        "DeckCraft",
+        "Freehold Deck",
         options,
         Box::new(move |cc| {
             deckcraft_ui_egui::install_ime_pass_hooks(&cc.egui_ctx);
@@ -433,6 +433,7 @@ mod tests {
         out
     }
 
+    #[cfg(any())] // Freehold: the Windows and Linux installer files this compares are gone.
     /// Every desktop offers the same file types: macOS (`CFBundleTypeExtensions` and the native
     /// type's extension in `Info.plist.in`), Windows (`SupportedTypes` in `deckcraft.wxs`) and
     /// Linux (`MimeType` in the desktop file). A format added to one installer must reach the
@@ -482,6 +483,19 @@ mod tests {
         assert_eq!(mac, linux, "macOS and Linux offer different file types");
     }
 
+    /// Freehold: MATA's Mac build registers these types. Freehold Deck's own extension comes first, and
+    /// DeckCraft's stays, so both open from Finder.
+    #[test]
+    fn the_macos_type_list_offers_the_new_and_the_old_extension() {
+        let plist = include_str!("../../../packaging/macos/Info.plist.in");
+        let own = plist_strings(plist, "public.filename-extension");
+        assert_eq!(own.first().map(String::as_str), Some("free-deck"), "{own:?}");
+        assert!(own.iter().any(|e| e == "deckcraft"), "{own:?}");
+        assert!(plist_strings(plist, "CFBundleTypeExtensions").iter().any(|e| e == "pptx"));
+        assert!(plist.contains("<string>application/x-freehold-deck</string>"));
+    }
+
+    #[cfg(any())] // Freehold: packaging/windows is gone (MATA installs).
     /// #1114: a shortcut that names an MSI `<Icon>` shows a blank icon once an update deletes the
     /// cached copy of it, and a taskbar pin (a copy of the shortcut) is never repaired. Shortcuts
     /// take the icon embedded in `deckcraft.exe`; only `ARPPRODUCTICON` uses the MSI `<Icon>`.
@@ -496,6 +510,7 @@ mod tests {
         assert!(wxs.contains("<Property Id=\"ARPPRODUCTICON\""), "Apps and features keeps its icon");
     }
 
+    #[cfg(any())] // Freehold: packaging/windows is gone (MATA installs).
     /// The shortcuts take the exe's own icon, and `package.ps1 -SkipBuild` packages an existing
     /// exe without `DECKCRAFT_REQUIRE_WINRES`, so the script has to refuse one with no icon.
     #[test]

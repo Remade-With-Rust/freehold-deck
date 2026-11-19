@@ -383,10 +383,10 @@ fn title_bar_export_opens_the_export_dialog() {
 /// PowerPoint does, instead of a text box with the link. Without a picture the link pastes as text.
 #[test]
 fn ctrl_v_pastes_the_picture_a_browser_copied_not_its_link() {
-    let url = "https://github.com/storytold/deckcraft/raw/main/assets/app-icon/hicolor/256x256/apps/ai.storyteller.deckcraft.png";
-    let caption = format!("{url}\nDeckCraft icon: a presentation screen with a bar chart on an orange tile");
+    let url = "https://example.org/pictures/icon.png";
+    let caption = format!("{url}\nFreehold Deck icon: a presentation screen with a bar chart on an orange tile");
     for (text, html, with_picture, pictures_after) in [
-        (caption.clone(), Some(format!("<img src=\"{url}\" alt=\"DeckCraft icon\">")), true, 1),
+        (caption.clone(), Some(format!("<img src=\"{url}\" alt=\"Freehold Deck icon\">")), true, 1),
         (url.to_string(), None, true, 1),
         // Firefox's text/x-moz-url is UTF-16; read as UTF-8 it carries NULs.
         (url.chars().flat_map(|c| [c, '\0']).collect(), None, true, 1),
@@ -979,12 +979,12 @@ fn harness() -> egui_kittest::Harness<'static, SlideApp> {
 #[test]
 fn missing_recent_is_marked_and_its_error_shows() {
     let mut harness = harness();
-    let missing = "/deckcraft-tests/172/missing.deckcraft";
+    let missing = "/deckcraft-tests/172/missing.free-deck";
     harness.state_mut().ui.recent = vec![missing.to_string()];
     harness.run_steps(2);
     // The row is labelled with the file's name. Clicking it raises the open error, and the
     // drawn message is a second node that mentions the name (the OS text after it varies).
-    harness.get_by_label("missing.deckcraft").click();
+    harness.get_by_label("missing.free-deck").click();
     harness.run_steps(2);
     // The file is read in the background (#350): wait for that read to finish.
     for _ in 0..500 {
@@ -996,14 +996,14 @@ fn missing_recent_is_marked_and_its_error_shows() {
     }
     harness.run_steps(2);
     assert!(harness.state().toast.is_some(), "the open error was raised");
-    assert!(harness.get_all_by_label_contains("missing.deckcraft").count() >= 2, "the open error is drawn on the page, next to the entry");
+    assert!(harness.get_all_by_label_contains("missing.free-deck").count() >= 2, "the open error is drawn on the page, next to the entry");
 }
 
 /// #172: a Recent entry can be removed from the list.
 #[test]
 fn recent_entry_can_be_removed() {
     let mut harness = harness();
-    harness.state_mut().ui.recent = vec!["/deckcraft-tests/172/a.deckcraft".into(), "/deckcraft-tests/172/b.deckcraft".into()];
+    harness.state_mut().ui.recent = vec!["/deckcraft-tests/172/a.free-deck".into(), "/deckcraft-tests/172/b.free-deck".into()];
     harness.run_steps(2);
     let removes = harness.get_all_by_label("Remove from Recent").collect::<Vec<_>>();
     assert_eq!(removes.len(), 2);
@@ -1012,7 +1012,7 @@ fn recent_entry_can_be_removed() {
     assert!(removes[1].rect().right() < 1200.0, "reachable in the 1200-wide window: {:?}", removes[1].rect());
     removes[1].click();
     harness.run_steps(1);
-    assert_eq!(harness.state().ui.recent, vec!["/deckcraft-tests/172/a.deckcraft"]);
+    assert_eq!(harness.state().ui.recent, vec!["/deckcraft-tests/172/a.free-deck"]);
 }
 
 /// The existence probe tells present files from missing ones and never touches remote paths.
@@ -1020,11 +1020,11 @@ fn recent_entry_can_be_removed() {
 fn recent_exists_tells_missing_from_present() {
     let mut app = SlideApp::new(Session::new(), Services::default());
     let mut path = std::env::temp_dir();
-    path.push(format!("deckcraft-test-172-{}.deckcraft", std::process::id()));
+    path.push(format!("deckcraft-test-172-{}.free-deck", std::process::id()));
     std::fs::write(&path, b"").unwrap();
     assert!(app.recent_exists(&path.to_string_lossy()), "the file exists");
-    assert!(!app.recent_exists("/deckcraft-tests/172/missing.deckcraft"));
-    assert!(app.recent_exists("\\\\server/share/deck.deckcraft"), "UNC paths are never probed");
+    assert!(!app.recent_exists("/deckcraft-tests/172/missing.free-deck"));
+    assert!(app.recent_exists("\\\\server/share/deck.free-deck"), "UNC paths are never probed");
     std::fs::remove_file(&path).ok();
 }
 
@@ -1986,7 +1986,7 @@ fn synthetic_click_is_consumed_on_its_old_target_before_logic_changes_the_docume
     let (tx, rx) = std::sync::mpsc::channel();
     app.control_rx = Some(rx);
     let (req, reply) =
-        ControlRequest::new("engine.execute", json!({"command": "file.openBytes", "params": {"name": "destination.deckcraft", "data": data}}));
+        ControlRequest::new("engine.execute", json!({"command": "file.openBytes", "params": {"name": "destination.free-deck", "data": data}}));
     tx.send(req).unwrap();
 
     // `raw_input_hook` admits one pointer event per pass. Every one of those passes must stay
