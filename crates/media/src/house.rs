@@ -1,27 +1,28 @@
 //! Audio decoding with the Remade With Rust codecs, for every format but Opus:
 //!
-//! - MPEG audio Layer I, II and III (MPEG-1/2/2.5): `rusty_mp3`;
-//! - AAC in ADTS, MP4/M4A/MOV and Matroska/WebM: `rusty_aac` (MP4 and Matroska demuxed by our own
-//!   `deckcraft-isobmff` / `deckcraft-matroska`);
-//! - FLAC, native and in Matroska: `rusty_flac`;
-//! - MP3 in Matroska: `rusty_mp3`;
-//! - Vorbis in Ogg and Matroska/WebM: `rusty_vorbis`, through `rff-codec-vorbis`, demuxed by our
-//!   own `deckcraft-ogg` / `deckcraft-matroska`. It outputs what FFmpeg's decoder does: `f32`, more
-//!   than two channels in FFmpeg/WAV order, an Ogg stream cut at its final granule position and a
-//!   Matroska track's DiscardPadding dropped. (symphonia, before, kept Vorbis channel order and
-//!   the encoder's end padding.)
+//! - MPEG audio Layer I, II and III (MPEG-1/2/2.5): `rusty_mp3` (raw Layer I/II framed by
+//!   `rff-format-mp3`);
+//! - AAC in ADTS, MP4/M4A/MOV and Matroska/WebM: `rusty_aac`;
+//! - FLAC, native and in MP4, Matroska, Ogg and CAF: `rusty_flac`;
+//! - Vorbis in Ogg and Matroska/WebM: `rusty_vorbis`, through `rff-codec-vorbis`, Ogg demuxed by
+//!   our own `deckcraft-ogg`. It outputs what FFmpeg's decoder does: `f32`, more than two channels
+//!   in FFmpeg/WAV order, an Ogg stream cut at its final granule position and a Matroska track's
+//!   DiscardPadding dropped. (symphonia, before, kept Vorbis channel order and the encoder's end
+//!   padding.)
 //! - PCM WAV (u8, s16, s24, f32): `rff-format-wav` and `rff-codec-pcm`;
 //! - IMA ADPCM WAV: `rusty_esp_audio-core`.
 //!
-//! [`decode`] and [`probe`] answer `None` for what those readers don't take; [`decode_rff`] and
-//! [`probe_rff`] read it with the rff demuxers (`rff-format-mp4`, `-mkv`, `-ogg`, `-wav`, `-aiff`,
-//! `-caf`), the house decoders above, and the rff codec registry (`rff-codec-pcm` for PCM, G.711,
-//! MS and IMA ADPCM; `rff-codec-alac`; `rff-codec-vorbis`): AIFF, CAF, FLAC in Ogg, ALAC, PCM and
-//! MP3 in MP4 or Matroska, MP1/MP2 in Matroska, A-law/µ-law, MS ADPCM, 32/64-bit, RF64 and other
-//! WAV layouts, an Ogg Vorbis file with a page that fails its CRC (dropped with the packets
-//! through it, as FFmpeg drops it), and any file whose first reader fails on it (see
-//! `audio::decode`). A packet a decoder refuses is skipped and counted; a file is an error only
-//! when nothing in it decodes. (symphonia read all of these before remade_ffmpeg_rs#125.)
+//! [`decode`] and [`probe`] read raw MP3/ADTS/FLAC, Ogg Vorbis and WAV PCM/IMA with our own
+//! readers and answer `None` for the rest; [`decode_rff`] and [`probe_rff`] read it with the rff
+//! demuxers (`rff-format-mp4`, `-mkv`, `-ogg`, `-wav`, `-aiff`, `-caf`), the house decoders above,
+//! and the rff codec registry (`rff-codec-pcm` for PCM, G.711, MS and IMA ADPCM; `rff-codec-alac`;
+//! `rff-codec-vorbis`): MP4/MOV and Matroska/WebM audio, AIFF, CAF, FLAC in Ogg, ALAC,
+//! A-law/µ-law, MS ADPCM, 32/64-bit, RF64 and other WAV layouts, an Ogg Vorbis file with a page
+//! that fails its CRC (dropped with the packets through it, as FFmpeg drops it), and any file whose
+//! first reader fails on it (see `audio::decode`). Matroska AAC under a legacy `A_AAC/...` codec
+//! ID, which `rff-format-mkv` doesn't map, is read by craft-media's `deckcraft-matroska`. A packet
+//! a decoder refuses is skipped and counted; a file is an error only when nothing in it decodes.
+//! (symphonia read all of these before remade_ffmpeg_rs#125.)
 //!
 //! The results follow what symphonia produced here before, so a file decodes to the same samples
 //! and lengths either way: the same packets (the whole frames of a WAV data chunk that are in the
@@ -50,9 +51,9 @@ enum Route {
     Mp3(usize),
     /// AAC in ADTS frames from this offset.
     Adts(usize),
-    /// AAC in MP4 / M4A / MOV.
+    /// MP4 / M4A / MOV (read by `decode_rff`).
     Mp4,
-    /// AAC, FLAC, MP3 or Vorbis in Matroska / WebM.
+    /// Matroska / WebM (read by `decode_rff`).
     Matroska,
     /// Vorbis in Ogg (Opus is decoded before this, by `deckcraft-opus`).
     Ogg,
@@ -116,8 +117,8 @@ pub(crate) fn decode(bytes: &crate::Bytes) -> Option<Result<Pcm, String>> {
             Route::Flac(at) => decode_flac(b.get(at..).unwrap_or_default()),
             Route::Mp3(at) => decode_mp3(b, at),
             Route::Adts(at) => decode_adts(b, at),
-            Route::Mp4 => decode_mp4(b)?,
-            Route::Matroska => decode_mkv(b)?,
+            // MP4/MOV and Matroska/WebM audio: the rff readers (`decode_rff`).
+            Route::Mp4 | Route::Matroska => return None,
             Route::Ogg => decode_ogg_vorbis(b)?,
             Route::Wav => match wav_layout(b)? {
                 Wav::Pcm(w) => decode_pcm_wav(bytes, &w),
@@ -676,6 +677,23 @@ fn decode_mp3(b: &[u8], at: usize) -> Result<Pcm, String> {
     sink.skip = layout.skip;
     sink.room = layout.keep;
     sink.expect(layout.keep.map(|k| k.saturating_add(layout.skip)), s.len());
+    // Layer I and II are framed by `rff-format-mp3` and decoded a frame at a time: rusty_mp3 fed
+    // the bytes whole gives nothing for one whole frame followed by a cut-off one, and the
+    // demuxer delivers that frame. A stream the demuxer finds no frame in is fed whole, as before.
+    if h.layer != 3
+        && let Ok((mut demux, stream)) = rff_open(&Arc::new(s.to_vec()), "mp2")
+    {
+        let mut dec = PacketDecoder::Mp3(Box::default());
+        loop {
+            match demux.read_packet() {
+                Ok(p) if p.stream_index == stream.index => dec.decode(&p.data, &mut sink),
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        dec.flush(&mut sink);
+        return sink.finish();
+    }
     // The decoder finds the frames itself (and skips a trailing ID3v1 or APE tag, which hold no
     // frame sync).
     let mut dec = rusty_mp3::Mp3Decoder::new();
@@ -970,79 +988,6 @@ fn drain_registry(dec: &mut dyn rff_codec::Decoder, sink: &mut Sink) {
     }
 }
 
-/// AAC or MP3 in MP4: `None` unless the file's first sound track is one of them (the rff reader
-/// takes the rest: PCM, FLAC, ALAC).
-fn decode_mp4(b: &[u8]) -> Option<Result<Pcm, String>> {
-    use deckcraft_isobmff::{CodecConfig, TrackKind};
-    let f = deckcraft_isobmff::open(b).ok()?;
-    let ti = f.tracks.iter().position(|t| t.kind == TrackKind::Audio)?;
-    let t = f.tracks.get(ti)?;
-    if t.entries.len() != 1 || t.samples.is_empty() {
-        return None;
-    }
-    let mut dec = match &t.entries.first()?.codec {
-        CodecConfig::Aac(cfg) => match rusty_aac::AacDecoder::with_config_bytes(&cfg.asc) {
-            Ok(d) => PacketDecoder::Aac(Box::new(d)),
-            Err(e) => return Some(Err(e.to_string())),
-        },
-        // No priming trim and no edit list, as symphonia's MP4 reader read it; a Layer II track
-        // under the MP3 object type decodes too (rusty_mp3 takes every layer).
-        CodecConfig::Mp3 => PacketDecoder::Mp3(Box::default()),
-        _ => return None,
-    };
-    let mut sink = Sink::new();
-    // 1024 frames per AAC packet (twice that for HE-AAC, which then grows the output).
-    sink.expect(Some(t.samples.len() as u64 * 1024), b.len());
-    for i in 0..t.samples.len() {
-        // A sample past the end of a file cut short ends the audio, as it ended symphonia's reading.
-        let Ok(p) = f.read_sample(b, ti, i) else { break };
-        dec.decode(&p, &mut sink);
-    }
-    dec.flush(&mut sink);
-    Some(sink.finish())
-}
-
-/// AAC, FLAC or MP3 in Matroska: `None` unless the file's first audio track is one of them.
-fn decode_mkv(b: &[u8]) -> Option<Result<Pcm, String>> {
-    use deckcraft_matroska::{Codec, TrackKind};
-    let f = deckcraft_matroska::open(b).ok()?;
-    let ti = f.tracks.iter().position(|t| t.kind == TrackKind::Audio)?;
-    let t = f.tracks.get(ti)?;
-    let mut dec = match &t.codec {
-        Codec::Aac { asc } => match rusty_aac::AacDecoder::with_config_bytes(asc) {
-            Ok(d) => PacketDecoder::Aac(Box::new(d)),
-            Err(e) => return Some(Err(e.to_string())),
-        },
-        Codec::Flac { private } => PacketDecoder::flac(private)?,
-        Codec::Mp3 => PacketDecoder::Mp3(Box::default()),
-        Codec::Vorbis { headers } => match PacketDecoder::vorbis(headers, 0, 0) {
-            Ok(d) => d,
-            Err(e) => return Some(Err(e)),
-        },
-        _ => return None,
-    };
-    let vorbis = matches!(dec, PacketDecoder::Vorbis(_));
-    let mut sink = Sink::new();
-    let last = t.samples.len().saturating_sub(1);
-    for (i, sample) in t.samples.iter().enumerate() {
-        let Ok(p) = f.read_sample(b, ti, i) else { break };
-        if vorbis && i == last {
-            // FFmpeg drops a Vorbis track's encoder padding, which Matroska records as the last
-            // block's DiscardPadding. deckcraft-matroska's sample index doesn't carry it, so it is
-            // read from the block and handed to rff-codec-vorbis on the packet, which drops it
-            // when it fits in that packet's output and ignores it otherwise, as FFmpeg does.
-            let mut packet = rff_core::Packet::from_data(0, p);
-            let pad = mkv_discard_padding(b, sample.block_offset).filter(|&ns| ns > 0).map_or(0, |ns| ns_to_frames(ns, sink.rate));
-            packet.discard_padding = u32::try_from(pad).unwrap_or(u32::MAX);
-            dec.decode_packet(&packet, &mut sink);
-        } else {
-            dec.decode(&p, &mut sink);
-        }
-    }
-    dec.flush(&mut sink);
-    Some(sink.finish())
-}
-
 /// Vorbis in Ogg: `None` unless the file holds a Vorbis stream whose pages all pass their CRC
 /// check (the rff reader takes the rest).
 fn decode_ogg_vorbis(b: &[u8]) -> Option<Result<Pcm, String>> {
@@ -1073,68 +1018,6 @@ fn decode_ogg_vorbis(b: &[u8]) -> Option<Result<Pcm, String>> {
         dec.decode_packet(&packet, &mut sink);
     }
     Some(sink.finish())
-}
-
-/// The `DiscardPadding` (nanoseconds) of the Matroska block element at `at`, if it is a
-/// BlockGroup that has one.
-fn mkv_discard_padding(b: &[u8], at: u64) -> Option<i64> {
-    const BLOCK_GROUP: u64 = 0xA0;
-    const DISCARD_PADDING: u64 = 0x75A2;
-    let at = usize::try_from(at).ok()?;
-    let (id, size, body) = ebml_element(b, at)?;
-    if id != BLOCK_GROUP {
-        return None;
-    }
-    let end = usize::try_from(size).ok().and_then(|n| body.checked_add(n))?.min(b.len());
-    let mut pos = body;
-    while pos < end {
-        let (id, size, child) = ebml_element(b, pos)?;
-        let child_end = usize::try_from(size).ok().and_then(|n| child.checked_add(n)).filter(|&e| e <= end)?;
-        if id == DISCARD_PADDING {
-            return Some(ebml_int(b.get(child..child_end)?));
-        }
-        pos = child_end;
-    }
-    None
-}
-
-/// The EBML element at `pos`: its ID, its size (`u64::MAX` when unknown) and where its body starts.
-fn ebml_element(b: &[u8], pos: usize) -> Option<(u64, u64, usize)> {
-    let (id, n) = ebml_vint(b, pos, true)?;
-    let (size, m) = ebml_vint(b, pos.checked_add(n)?, false)?;
-    Some((id, size, pos + n + m))
-}
-
-/// An EBML variable-length integer at `pos` and its length: an ID keeps its length marker, a size
-/// doesn't, and a size of all ones (unknown) reads as `u64::MAX`.
-fn ebml_vint(b: &[u8], pos: usize, id: bool) -> Option<(u64, usize)> {
-    let first = *b.get(pos)?;
-    let len = first.leading_zeros() as usize + 1;
-    let bytes = b.get(pos..pos.checked_add(len)?).filter(|_| len <= 8)?;
-    let raw = bytes.iter().fold(0u64, |v, &x| v << 8 | u64::from(x));
-    if id {
-        return Some((raw, len));
-    }
-    let marker = 1u64 << (7 * len);
-    let value = raw & (marker - 1);
-    Some((if value == marker - 1 { u64::MAX } else { value }, len))
-}
-
-/// A big-endian signed EBML integer body (0 for an empty one).
-fn ebml_int(b: &[u8]) -> i64 {
-    let n = b.len().min(8);
-    if n == 0 {
-        return 0;
-    }
-    let raw = b.iter().take(n).fold(0u64, |v, &x| v << 8 | u64::from(x));
-    let shift = 64 - 8 * n as u32;
-    ((raw << shift) as i64) >> shift
-}
-
-/// Nanoseconds to frames at `rate`, rounded to the nearest (FFmpeg's `av_rescale_q`).
-fn ns_to_frames(ns: i64, rate: u32) -> u64 {
-    let frames = (i128::from(ns) * i128::from(rate) + 500_000_000) / 1_000_000_000;
-    u64::try_from(frames).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1410,6 +1293,7 @@ fn rff_open(bytes: &crate::Bytes, name: &str) -> Result<(Box<dyn rff_format::Dem
     rff_format_wav::register(&mut formats);
     rff_format_aiff::register(&mut formats);
     rff_format_caf::register(&mut formats);
+    rff_format_mp3::register(&mut formats);
     let input = Box::new(Cursor::new(SharedBytes(Arc::clone(bytes))));
     let mut demux = if name == "mp4" { formats.open_demuxer_seekable(name, input) } else { formats.open_demuxer(name, input) }.map_err(refusal)?;
     let stream = demux
@@ -1419,6 +1303,13 @@ fn rff_open(bytes: &crate::Bytes, name: &str) -> Result<(Box<dyn rff_format::Dem
         .find(|s| s.media_type == rff_core::MediaType::Audio && s.codec_id != rff_core::CodecId::None)
         .ok_or(Refusal::NoTrack)?;
     Ok((demux, stream))
+}
+
+/// The OpusHead, the demuxer (after the header) and the stream index of a Matroska / WebM file
+/// whose first audio track is Opus (decoded by deckcraft-opus in `audio`).
+pub(crate) fn mkv_opus(bytes: &crate::Bytes) -> Option<(Vec<u8>, Box<dyn rff_format::Demuxer>, usize)> {
+    let (demux, stream) = rff_open(bytes, "matroska").ok()?;
+    (stream.codec_id == rff_core::CodecId::Opus).then(|| (stream.extradata, demux, stream.index))
 }
 
 /// The house decoder for an rff stream: rusty_mp3, rusty_aac, rusty_flac, or the codec registry.
@@ -1459,35 +1350,63 @@ pub(crate) fn decode_rff(bytes: &crate::Bytes) -> Result<Pcm, Refusal> {
     catch_unwind(AssertUnwindSafe(|| {
         let b: &[u8] = bytes;
         let name = rff_container(b).ok_or_else(|| Refusal::Unsupported("this audio format".into()))?;
-        if name == "caf"
-            && let Some((start, end)) = caf_mpeg_data(b)
-        {
-            return decode_mpeg_frames(b.get(start..end).unwrap_or_default());
-        }
-        let compat = if name == "aiff" { aiff_compat(b).map(Arc::new) } else { None };
-        let (mut demux, stream) = rff_open(compat.as_ref().unwrap_or(bytes), name)?;
-        let mut dec = rff_decoder(&stream)?;
-        let mut sink = Sink::new();
-        if name == "ogg" && stream.codec_id == rff_core::CodecId::Flac {
-            sink.room = ogg_end_granule(b);
-        }
-        sink.expect(stream.duration.and_then(|d| u64::try_from(d).ok()).filter(|_| name == "caf"), b.len());
-        loop {
-            match demux.read_packet() {
-                Ok(p) if p.stream_index == stream.index => dec.decode_packet(&p, &mut sink),
-                Ok(_) => {}
-                Err(rff_core::Error::Eof) => break,
-                Err(e) if sink.rate == 0 && sink.errors == 0 => return Err(refusal(e)),
-                Err(e) => {
-                    log::debug!("audio demux: stopping after {e}");
-                    break;
-                }
-            }
-        }
-        dec.flush(&mut sink);
-        sink.finish().map_err(Refusal::Corrupt)
+        // rff 0.6.3 reads MPEG audio and FLAC in CAF and every AIFF-C spelling symphonia took.
+        let (demux, stream) = match rff_open(bytes, name) {
+            // Matroska AAC under a legacy `A_AAC/...` codec ID, which rff-format-mkv doesn't map.
+            Err(Refusal::NoTrack) if name == "matroska" => return decode_mkv_legacy_aac(b).unwrap_or(Err(Refusal::NoTrack)),
+            r => r?,
+        };
+        decode_demuxed(b, name, demux, &stream)
     }))
     .unwrap_or_else(|_| Err(Refusal::Corrupt("the audio could not be read".into())))
+}
+
+/// Decode `stream` from `demux` (positioned after the header) with the house decoders.
+fn decode_demuxed(b: &[u8], name: &str, mut demux: Box<dyn rff_format::Demuxer>, stream: &rff_format::Stream) -> Result<Pcm, Refusal> {
+    let mut dec = rff_decoder(stream)?;
+    let mut sink = Sink::new();
+    if name == "ogg" && stream.codec_id == rff_core::CodecId::Flac {
+        sink.room = ogg_end_granule(b);
+    }
+    sink.expect(stream.duration.and_then(|d| u64::try_from(d).ok()).filter(|_| name == "caf"), b.len());
+    loop {
+        match demux.read_packet() {
+            Ok(p) if p.stream_index == stream.index => dec.decode_packet(&p, &mut sink),
+            Ok(_) => {}
+            Err(rff_core::Error::Eof) => break,
+            Err(e) if sink.rate == 0 && sink.errors == 0 => return Err(refusal(e)),
+            Err(e) => {
+                log::debug!("audio demux: stopping after {e}");
+                break;
+            }
+        }
+    }
+    dec.flush(&mut sink);
+    sink.finish().map_err(Refusal::Corrupt)
+}
+
+/// Matroska AAC under a legacy `A_AAC/MPEG{2,4}/<profile>` codec ID (no CodecPrivate; craft-media
+/// builds the AudioSpecificConfig from the ID), which rff-format-mkv doesn't map: `None` unless the
+/// file's first audio track is one.
+fn decode_mkv_legacy_aac(b: &[u8]) -> Option<Result<Pcm, Refusal>> {
+    use deckcraft_matroska::{Codec, TrackKind};
+    let f = deckcraft_matroska::open(b).ok()?;
+    let ti = f.tracks.iter().position(|t| t.kind == TrackKind::Audio)?;
+    let t = f.tracks.get(ti)?;
+    let Codec::Aac { asc } = &t.codec else { return None };
+    if !t.codec_id.starts_with("A_AAC/") {
+        return None;
+    }
+    let mut dec = match rusty_aac::AacDecoder::with_config_bytes(asc) {
+        Ok(d) => PacketDecoder::Aac(Box::new(d)),
+        Err(e) => return Some(Err(Refusal::Corrupt(format!("aac: {e}")))),
+    };
+    let mut sink = Sink::new();
+    for i in 0..t.samples.len() {
+        let Ok(p) = f.read_sample(b, ti, i) else { break };
+        dec.decode(&p, &mut sink);
+    }
+    Some(sink.finish().map_err(Refusal::Corrupt))
 }
 
 /// The granule position of the last page of an Ogg file's first stream, if it carries the
@@ -1506,74 +1425,6 @@ fn ogg_end_granule(b: &[u8]) -> Option<u64> {
         pos += len;
     }
     last.filter(|&(_, eos)| eos).map(|(g, _)| g)
-}
-
-/// MPEG audio frames back to back (a CAF data chunk), decoded whole with rusty_mp3, untrimmed, as
-/// symphonia read MPEG audio in CAF (`rff-format-caf` doesn't read it).
-fn decode_mpeg_frames(s: &[u8]) -> Result<Pcm, Refusal> {
-    let mut sink = Sink::new();
-    let mut dec = rusty_mp3::Mp3Decoder::new();
-    for chunk in s.chunks(64 * 1024) {
-        dec.push(chunk);
-        drain_mp3(&mut dec, &mut sink);
-    }
-    dec.flush();
-    drain_mp3(&mut dec, &mut sink);
-    sink.finish().map_err(Refusal::Corrupt)
-}
-
-/// The audio bytes of a CAF whose `desc` names MPEG audio (`.mp1`, `.mp2`, `.mp3`): the `data`
-/// chunk after its edit count, to the chunk's end (or the file's, for a size of -1).
-fn caf_mpeg_data(b: &[u8]) -> Option<(usize, usize)> {
-    if b.get(8..12) != Some(b"desc") || !matches!(b.get(28..32), Some(b".mp1" | b".mp2" | b".mp3")) {
-        return None;
-    }
-    let mut pos = 8usize;
-    while let (Some(kind), Some(size)) = (b.get(pos..pos + 4), b.get(pos + 4..pos + 12).map(|s| u64::from_be_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]))) {
-        let body = pos + 12;
-        if kind == b"data" {
-            let start = body.checked_add(4)?.min(b.len());
-            let end = if size == u64::MAX { b.len() } else { usize::try_from(size).ok().and_then(|n| body.checked_add(n)).map_or(b.len(), |e| e.min(b.len())) };
-            return Some((start, end.max(start)));
-        }
-        pos = usize::try_from(size).ok().and_then(|n| body.checked_add(n))?;
-    }
-    None
-}
-
-/// An AIFF-C whose compression type `rff-format-aiff` takes under another spelling, with that
-/// spelling: `none` and the upper-case forms symphonia accepted (`TWOS`, `SOWT`, `RAW `, `IN24`,
-/// `IN32`), and `23ni` (32-bit little-endian), which is `sowt` at 32 bits. `None` when the file
-/// needs nothing.
-fn aiff_compat(b: &[u8]) -> Option<Vec<u8>> {
-    if b.get(8..12) != Some(b"AIFC") {
-        return None;
-    }
-    let mut pos = 12usize;
-    while let (Some(kind), Some(len)) = (b.get(pos..pos + 4), be_u32(b, pos + 4)) {
-        if kind == b"COMM" {
-            // channels (2), frames (4), sample size (2), rate (10), then the compression type.
-            let at = pos + 8 + 18;
-            let tag: [u8; 4] = b.get(at..at + 4)?.try_into().ok()?;
-            let bits = be_u16(b, pos + 8 + 6)?;
-            let to: &[u8; 4] = match &tag {
-                b"none" => b"NONE",
-                b"TWOS" => b"twos",
-                b"SOWT" => b"sowt",
-                b"RAW " => b"raw ",
-                b"IN24" => b"in24",
-                b"IN32" => b"in32",
-                b"23ni" | b"23NI" if bits == 32 => b"sowt",
-                _ => return None,
-            };
-            let mut out = b.to_vec();
-            out.get_mut(at..at + 4)?.copy_from_slice(to);
-            return Some(out);
-        }
-        let len = usize::try_from(len).ok()?;
-        pos = pos.checked_add(8 + len + (len & 1))?;
-    }
-    None
 }
 
 /// The codec name symphonia gave a stream (what `probe::codec_label` maps).
@@ -1603,20 +1454,7 @@ fn rff_codec_name(id: rff_core::CodecId) -> &'static str {
 pub(crate) fn probe_rff(bytes: &crate::Bytes) -> Option<ProbeInfo> {
     catch_unwind(AssertUnwindSafe(|| {
         let name = rff_container(bytes)?;
-        if name == "caf"
-            && let Some((start, end)) = caf_mpeg_data(bytes)
-        {
-            let s = bytes.get(start..end)?;
-            let h = (0..s.len().min(1 << 20)).find_map(|p| mpeg_header(s.get(p..)?))?;
-            let name = match h.layer {
-                1 => "mp1",
-                2 => "mp2",
-                _ => "mp3",
-            };
-            return Some((name.to_string(), h.sample_rate, h.channels, None));
-        }
-        let compat = if name == "aiff" { aiff_compat(bytes).map(Arc::new) } else { None };
-        let (_, s) = rff_open(compat.as_ref().unwrap_or(bytes), name).ok()?;
+        let (_, s) = rff_open(bytes, name).ok()?;
         let rate = if s.codec_id == rff_core::CodecId::Opus { 48_000 } else { s.sample_rate };
         let frames = s.duration.filter(|_| s.time_base.num == 1 && u32::try_from(s.time_base.den).ok() == Some(rate)).and_then(|d| u64::try_from(d).ok());
         Some((rff_codec_name(s.codec_id).to_string(), rate, s.channels, frames))

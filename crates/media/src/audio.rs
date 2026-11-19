@@ -130,31 +130,33 @@ fn decode_ogg_opus(bytes: &Bytes) -> Option<Result<Pcm>> {
     })())
 }
 
-/// WebM / Matroska Opus with our decoder; `None` when there is no Opus track.
+/// WebM / Matroska Opus with our decoder, demuxed by rff-format-mkv; `None` when the first audio
+/// track isn't Opus.
 fn decode_mkv_opus(bytes: &Bytes) -> Option<Result<Pcm>> {
-    let src: &[u8] = bytes;
-    let file = deckcraft_matroska::open(src).ok()?;
-    let (ti, head) = file.tracks.iter().enumerate().find_map(|(i, t)| match &t.codec {
-        deckcraft_matroska::Codec::Opus { head } => Some((i, head.clone())),
-        _ => None,
-    })?;
+    let (head, mut demux, index) = crate::house::mkv_opus(bytes)?;
     Some((|| {
         let mut dec = deckcraft_opus::Decoder::new(&head).map_err(|e| MediaError::Corrupt(e.to_string()))?;
         dec.set_trim_pre_skip(true);
         let channels = dec.channels() as u16;
         let mut out = Vec::new();
-        let n = file.tracks.get(ti).map(|t| t.samples.len()).unwrap_or(0);
-        for i in 0..n {
+        loop {
             if MAX_PCM_SAMPLES.saturating_sub(out.len()) < channels.max(1) as usize {
                 break;
             }
-            let Ok(p) = file.read_sample(src, ti, i) else { continue };
-            if p.is_empty() {
+            let p = match demux.read_packet() {
+                Ok(p) => p,
+                Err(rff_core::Error::Eof) => break,
+                Err(e) => {
+                    log::debug!("opus demux: stopping after {e}");
+                    break;
+                }
+            };
+            if p.stream_index != index || p.data.is_empty() {
                 continue;
             }
-            match dec.decode(Some(&p)) {
+            match dec.decode(Some(&p.data)) {
                 Ok(planes) => Pcm::push_planar(&planes, &mut out),
-                Err(e) => log::debug!("opus packet {i}: {e}"),
+                Err(e) => log::debug!("opus packet: {e}"),
             }
         }
         Ok(Pcm { rate: 48_000, channels, samples: out })

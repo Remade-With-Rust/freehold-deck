@@ -80,25 +80,27 @@ rusty_gif = "0.1.2"
 rusty_webp = "0.1.3"
 # Remade With Rust audio decoders (crates/media/src/house.rs) for every audio format: MP1/MP2/MP3,
 # AAC, FLAC, Vorbis (rusty_vorbis, through rff-codec-vorbis), PCM, G.711, MS/IMA ADPCM (rff-codec-pcm),
-# ALAC (rff-codec-alac), demuxed by our own craft-media readers and the rff MP4 / Matroska / Ogg /
-# WAV / AIFF / CAF readers. The rff-* crates move together (0.6.2 is remade_ffmpeg_rs#125, which
-# replaced symphonia).
+# ALAC (rff-codec-alac), demuxed by the rff MP4 / Matroska / Ogg / WAV / AIFF / CAF / MP3 readers
+# (our own readers for raw MP3/ADTS/FLAC, Ogg Vorbis and WAV PCM/IMA). The rff-* crates move together
+# (0.6.2 is remade_ffmpeg_rs#125, which replaced symphonia; 0.6.3 reads what -3 covered in house
+# code: MPEG and FLAC in CAF, AIFF-C spellings, a Layer I/II frame before a cut-off one).
 rusty_mp3 = "1.1.0"
 rusty_aac = "2.0"
 rusty_flac = "0.2.2"
 rusty_esp_audio-core = "0.1.2"
-rff-core = "0.6.2"
-rff-codec = "0.6.2"
-rff-format = "0.6.2"
-rff-format-wav = "0.6.2"
-rff-format-mp4 = "0.6.2"
-rff-format-mkv = "0.6.2"
-rff-format-ogg = "0.6.2"
-rff-format-aiff = "0.6.2"
-rff-format-caf = "0.6.2"
-rff-codec-pcm = "0.6.2"
-rff-codec-alac = "0.6.2"
-rff-codec-vorbis = "0.6.2"
+rff-core = "0.6.3"
+rff-codec = "0.6.3"
+rff-format = "0.6.3"
+rff-format-wav = "0.6.3"
+rff-format-mp4 = "0.6.3"
+rff-format-mkv = "0.6.3"
+rff-format-ogg = "0.6.3"
+rff-format-aiff = "0.6.3"
+rff-format-caf = "0.6.3"
+rff-format-mp3 = "0.6.3"
+rff-codec-pcm = "0.6.3"
+rff-codec-alac = "0.6.3"
+rff-codec-vorbis = "0.6.3"
 craft-media = { git = "https://github.com/storytold/craft-libs", rev = "c5a1cbfb5f9049f9270955caffb5bee5997aebf7", version = "=0.1.0", default-features = false }
 craft-pdf = { git = "https://github.com/storytold/craft-libs", rev = "c5a1cbfb5f9049f9270955caffb5bee5997aebf7", version = "=0.1.0", default-features = false, features = ["write", "write-simple-text"] }
 # craft-update: app-specific pretend versions apply to startup and manual checks.

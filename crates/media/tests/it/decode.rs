@@ -431,7 +431,21 @@ fn g711_wide_wav_and_caf_decode_exactly() {
 /// house reads them itself (`house::caf_mpeg_data`, `house::aiff_compat`).
 #[test]
 fn mpeg_in_caf_and_aifc_spellings_decode() {
+    // tone.mp3: an ID3v2 tag, then 22 MPEG-1 Layer III frames (44.1 kHz). A CAF of a variable-size
+    // codec needs its packet table (rff-format-caf refuses one without `pakt`; symphonia read no
+    // packets from it either), so the frames are walked here for their sizes.
     let mp3 = fixture("tone.mp3");
+    let id3 = 10 + mp3[6..10].iter().fold(0usize, |a, &x| a << 7 | usize::from(x & 0x7F));
+    let mut sizes = Vec::new();
+    let mut at = id3;
+    while at + 4 <= mp3.len() && mp3[at] == 0xFF {
+        let h = u32::from_be_bytes(mp3[at..at + 4].try_into().unwrap());
+        let kbps = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320][(h >> 12 & 15) as usize];
+        let n = 144_000 * kbps / [44_100, 48_000, 32_000][(h >> 10 & 3) as usize] + (h >> 9 & 1) as usize;
+        sizes.push(n);
+        at += n;
+    }
+    assert_eq!((sizes.len(), at), (22, mp3.len()));
     let mut caf = b"caff\0\x01\0\0desc".to_vec();
     caf.extend_from_slice(&32i64.to_be_bytes());
     caf.extend_from_slice(&44_100f64.to_be_bytes());
@@ -439,10 +453,17 @@ fn mpeg_in_caf_and_aifc_spellings_decode() {
     for v in [0u32, 0, 1152, 1, 0] {
         caf.extend_from_slice(&v.to_be_bytes());
     }
+    let mut table = [&(sizes.len() as i64).to_be_bytes()[..], &(sizes.len() as i64 * 1152).to_be_bytes(), &[0; 8]].concat();
+    for n in &sizes {
+        table.extend_from_slice(&[0x80 | (n >> 7) as u8, (n & 0x7F) as u8]);
+    }
+    caf.extend_from_slice(b"pakt");
+    caf.extend_from_slice(&(table.len() as i64).to_be_bytes());
+    caf.extend_from_slice(&table);
     caf.extend_from_slice(b"data");
     caf.extend_from_slice(&(-1i64).to_be_bytes());
     caf.extend_from_slice(&[0; 4]);
-    caf.extend_from_slice(&mp3);
+    caf.extend_from_slice(&mp3[id3..]);
     let p = audio::decode(&Arc::new(caf)).expect("MP3 in CAF");
     assert_eq!((p.rate, p.channels), (44_100, 1));
     assert!(p.frames() > 20_000, "{}", p.frames());
@@ -459,4 +480,105 @@ fn mpeg_in_caf_and_aifc_spellings_decode() {
     assert_eq!(audio::decode(&aifc(b"none", 16, &be16)).expect("none").samples, vec![0.5, -0.25]);
     let le32: Vec<u8> = [1i32 << 30, -(1 << 29)].iter().flat_map(|v| v.to_le_bytes()).collect();
     assert_eq!(audio::decode(&aifc(b"23ni", 32, &le32)).expect("23ni").samples, vec![0.5, -0.25]);
+}
+
+#[test]
+fn one_whole_mpeg_frame_before_a_cut_off_one_decodes() {
+    // Silent MPEG-1 Layer II frames (mono, 32 kHz, 32 kbit/s: 144 bytes, every allocation zero),
+    // cut inside the second, as a short file truncated at 60%. The whole first frame decodes
+    // (1152 samples), as symphonia read it; rusty_mp3 fed the bytes whole gave nothing.
+    let mut frame = vec![0u8; 144];
+    frame[..4].copy_from_slice(&[0xFF, 0xFD, 0x18, 0xC0]);
+    let file = [&frame[..], &frame[..86]].concat();
+    let p = audio::decode(&Arc::new(file)).expect("one MP2 frame");
+    assert_eq!((p.rate, p.channels, p.frames()), (32_000, 1, 1152));
+    assert!(p.samples.iter().all(|&x| x == 0.0));
+}
+
+#[test]
+fn flac_in_caf_decodes_like_the_flac_file() {
+    let flac = fixture("tone.flac");
+    let want = audio::decode(&flac).expect("FLAC");
+    // The metadata blocks after `fLaC`, to the one flagged last; then the frames, each starting
+    // with the sync and its frame number (fewer than 128 frames: one byte).
+    let mut audio_at = 4;
+    loop {
+        let last = flac[audio_at] & 0x80 != 0;
+        audio_at += 4 + (usize::from(flac[audio_at + 1]) << 16 | usize::from(flac[audio_at + 2]) << 8 | usize::from(flac[audio_at + 3]));
+        if last {
+            break;
+        }
+    }
+    let mut starts = Vec::new();
+    for k in 0u8.. {
+        let from = starts.last().map_or(audio_at, |&s| s + 1);
+        let Some(p) = (from..flac.len().saturating_sub(4)).find(|&p| flac[p] == 0xFF && flac[p + 1] & 0xFE == 0xF8 && flac[p + 4] == k) else { break };
+        starts.push(p);
+    }
+    assert!(starts.len() > 2 && starts[0] == audio_at, "{starts:?}");
+    let frames: Vec<&[u8]> = starts.iter().enumerate().map(|(i, &s)| &flac[s..*starts.get(i + 1).unwrap_or(&flac.len())]).collect();
+    let blocks = &flac[4..audio_at];
+    let fpp = u32::from(u16::from_be_bytes([flac[8], flac[9]])); // STREAMINFO's minimum block size
+    let mut dfla = (12 + blocks.len() as u32).to_be_bytes().to_vec();
+    dfla.extend_from_slice(b"dfLa\0\0\0\0");
+    dfla.extend_from_slice(blocks);
+    // The cookie openings rff-format-caf takes: a `dfLa` box, a `fLaC` marker, bare blocks.
+    for cookie in [dfla, [&b"fLaC"[..], blocks].concat(), blocks.to_vec()] {
+        let mut caf = b"caff\0\x01\0\0desc".to_vec();
+        caf.extend_from_slice(&32i64.to_be_bytes());
+        caf.extend_from_slice(&f64::from(want.rate).to_be_bytes());
+        caf.extend_from_slice(b"flac");
+        for v in [0u32, 0, fpp, u32::from(want.channels), 0] {
+            caf.extend_from_slice(&v.to_be_bytes());
+        }
+        caf.extend_from_slice(b"kuki");
+        caf.extend_from_slice(&(cookie.len() as i64).to_be_bytes());
+        caf.extend_from_slice(&cookie);
+        let mut table = [&(frames.len() as i64).to_be_bytes()[..], &(want.frames() as i64).to_be_bytes(), &[0; 8]].concat();
+        for f in &frames {
+            let n = f.len();
+            assert!(n < 1 << 14);
+            table.extend_from_slice(&[0x80 | (n >> 7) as u8, (n & 0x7F) as u8]);
+        }
+        caf.extend_from_slice(b"pakt");
+        caf.extend_from_slice(&(table.len() as i64).to_be_bytes());
+        caf.extend_from_slice(&table);
+        let data = frames.concat();
+        caf.extend_from_slice(b"data");
+        caf.extend_from_slice(&(4 + data.len() as i64).to_be_bytes());
+        caf.extend_from_slice(&[0; 4]);
+        caf.extend_from_slice(&data);
+        let got = audio::decode(&Arc::new(caf)).expect("FLAC in CAF");
+        assert_eq!((got.rate, got.channels, got.frames()), (want.rate, want.channels, want.frames()));
+        assert_eq!(got.samples, want.samples);
+    }
+}
+
+#[test]
+fn legacy_aac_codec_id_in_matroska_decodes() {
+    // `A_AAC/MPEG4/LC` with no CodecPrivate (old muxers): rff-format-mkv doesn't map it, so
+    // craft-media's reader takes it. The raw AAC frames of tone.aac, muxed as such, decode to the
+    // same samples as the ADTS file.
+    use deckcraft_matroska::{MkvWriter, MuxOptions, TrackKind, TrackSpec};
+    let adts = fixture("tone.aac");
+    let mut frames = Vec::new();
+    let mut at = 0;
+    while at + 7 <= adts.len() && adts[at] == 0xFF && adts[at + 1] & 0xF6 == 0xF0 {
+        let len = usize::from(adts[at + 3] & 3) << 11 | usize::from(adts[at + 4]) << 3 | usize::from(adts[at + 5] >> 5);
+        let header = if adts[at + 1] & 1 == 0 { 9 } else { 7 };
+        frames.push(adts[at + header..at + len].to_vec());
+        at += len;
+    }
+    assert!(frames.len() > 10 && at == adts.len());
+    let want = audio::decode(&adts).expect("ADTS");
+    let mut track = TrackSpec::new(TrackKind::Audio, "A_AAC/MPEG4/LC");
+    track.audio = Some((f64::from(want.rate), u64::from(want.channels), None));
+    let mut w = MkvWriter::new(std::io::Cursor::new(Vec::new()), vec![track], MuxOptions::default()).expect("writer");
+    for (i, f) in frames.iter().enumerate() {
+        w.write_frame(0, i as i64 * 1024 * 1_000_000_000 / i64::from(want.rate), true, f, None).expect("frame");
+    }
+    let mkv = w.finish().expect("finish").into_inner();
+    let got = audio::decode(&Arc::new(mkv)).expect("legacy A_AAC");
+    assert_eq!((got.rate, got.channels, got.frames()), (want.rate, want.channels, want.frames()));
+    assert_eq!(got.samples, want.samples);
 }
