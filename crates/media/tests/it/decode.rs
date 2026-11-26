@@ -556,9 +556,9 @@ fn flac_in_caf_decodes_like_the_flac_file() {
 
 #[test]
 fn legacy_aac_codec_id_in_matroska_decodes() {
-    // `A_AAC/MPEG4/LC` with no CodecPrivate (old muxers): rff-format-mkv doesn't map it, so
-    // craft-media's reader takes it. The raw AAC frames of tone.aac, muxed as such, decode to the
-    // same samples as the ADTS file.
+    // `A_AAC/MPEG4/LC` with no CodecPrivate (old muxers): rff-format-mkv 0.8 and later map it and
+    // build its AudioSpecificConfig from the ID (craft-media's reader took it before). The raw AAC
+    // frames of tone.aac, muxed as such, decode to the same samples as the ADTS file.
     use deckcraft_matroska::{MkvWriter, MuxOptions, TrackKind, TrackSpec};
     let adts = fixture("tone.aac");
     let mut frames = Vec::new();
@@ -581,4 +581,37 @@ fn legacy_aac_codec_id_in_matroska_decodes() {
     let got = audio::decode(&Arc::new(mkv)).expect("legacy A_AAC");
     assert_eq!((got.rate, got.channels, got.frames()), (want.rate, want.channels, want.frames()));
     assert_eq!(got.samples, want.samples);
+}
+
+#[test]
+fn a_dts_or_truehd_track_before_the_audio_is_passed_over() {
+    // rff-format-mkv 0.8 and later name A_DTS and A_TRUEHD tracks (before, `CodecId::None`, so
+    // they were never picked). No decoder here reads them: the AAC track after one still plays.
+    use deckcraft_matroska::{MkvWriter, MuxOptions, TrackKind, TrackSpec};
+    let adts = fixture("tone.aac");
+    let mut frames = Vec::new();
+    let mut at = 0;
+    while at + 7 <= adts.len() && adts[at] == 0xFF && adts[at + 1] & 0xF6 == 0xF0 {
+        let len = usize::from(adts[at + 3] & 3) << 11 | usize::from(adts[at + 4]) << 3 | usize::from(adts[at + 5] >> 5);
+        let header = if adts[at + 1] & 1 == 0 { 9 } else { 7 };
+        frames.push(adts[at + header..at + len].to_vec());
+        at += len;
+    }
+    let want = audio::decode(&adts).expect("ADTS");
+    for first in ["A_DTS", "A_TRUEHD"] {
+        let mut skipped = TrackSpec::new(TrackKind::Audio, first);
+        skipped.audio = Some((48_000.0, 2, None));
+        let mut aac = TrackSpec::new(TrackKind::Audio, "A_AAC/MPEG4/LC");
+        aac.audio = Some((f64::from(want.rate), u64::from(want.channels), None));
+        let mut w = MkvWriter::new(std::io::Cursor::new(Vec::new()), vec![skipped, aac], MuxOptions::default()).expect("writer");
+        for (i, f) in frames.iter().enumerate() {
+            let pts = i as i64 * 1024 * 1_000_000_000 / i64::from(want.rate);
+            w.write_frame(0, pts, true, &[0x7F, 0xFE, 0x80, 0x01, 0, 0, 0, 0], None).expect("skipped frame");
+            w.write_frame(1, pts, true, f, None).expect("frame");
+        }
+        let mkv = w.finish().expect("finish").into_inner();
+        let got = audio::decode(&Arc::new(mkv)).unwrap_or_else(|e| panic!("{first} first: {e}"));
+        assert_eq!((got.rate, got.channels, got.frames()), (want.rate, want.channels, want.frames()), "{first}");
+        assert_eq!(got.samples, want.samples, "{first}");
+    }
 }

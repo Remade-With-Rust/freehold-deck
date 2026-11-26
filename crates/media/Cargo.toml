@@ -25,8 +25,8 @@ deckcraft-picture = { workspace = true }
 # MP1/MP2/MP3, AAC, FLAC, Vorbis, PCM, G.711, MS and IMA ADPCM, ALAC; the rff readers for every
 # container but raw MP3/ADTS/FLAC, Ogg Vorbis and WAV PCM/IMA (our own readers): MP4/MOV and
 # Matroska/WebM audio, AIFF, CAF, FLAC in Ogg, the compressed WAV codecs, raw Layer I/II framing,
-# and damaged files. craft-media (deckcraft-isobmff/-matroska) stays for video, the header probe
-# and Matroska AAC under the legacy `A_AAC/...` codec IDs rff doesn't map.
+# and damaged files (Matroska AAC under the legacy `A_AAC/...` codec IDs too, since rff 0.8).
+# craft-media (deckcraft-isobmff/-matroska) stays for video and the header probe.
 rusty_mp3 = { workspace = true }
 rusty_aac = { workspace = true }
 rusty_flac = { workspace = true }

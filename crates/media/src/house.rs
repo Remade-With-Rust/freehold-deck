@@ -20,8 +20,9 @@
 //! A-law/µ-law, MS ADPCM, 32/64-bit, RF64 and other WAV layouts, an Ogg Vorbis file with a page
 //! that fails its CRC (dropped with the packets through it, as FFmpeg drops it), and any file whose
 //! first reader fails on it (see `audio::decode`). Matroska AAC under a legacy `A_AAC/...` codec
-//! ID, which `rff-format-mkv` doesn't map, is read by craft-media's `deckcraft-matroska`. A packet
-//! a decoder refuses is skipped and counted; a file is an error only when nothing in it decodes.
+//! ID is mapped by `rff-format-mkv` since 0.8, which builds its AudioSpecificConfig as FFmpeg's
+//! matroskadec does (craft-media's `deckcraft-matroska` read it before). A packet a decoder
+//! refuses is skipped and counted; a file is an error only when nothing in it decodes.
 //! (symphonia read all of these before remade_ffmpeg_rs#125.)
 //!
 //! The results follow what symphonia produced here before, so a file decodes to the same samples
@@ -1283,8 +1284,10 @@ fn rff_container(b: &[u8]) -> Option<&'static str> {
     })
 }
 
-/// The first audio stream of `bytes` in the rff demuxer `name`, the demuxer positioned after the
-/// header.
+/// The first audio stream of `bytes` in the rff demuxer `name` that rff names and that isn't DTS
+/// or TrueHD, the demuxer positioned after the header. rff-format-mkv 0.8 names Matroska's DTS
+/// and TrueHD tracks, which it gave as `CodecId::None` before and which no decoder here reads:
+/// they are passed over as before, so an audio track after one still plays.
 fn rff_open(bytes: &crate::Bytes, name: &str) -> Result<(Box<dyn rff_format::Demuxer>, rff_format::Stream), Refusal> {
     let mut formats = rff_format::FormatRegistry::new();
     rff_format_mp4::register(&mut formats);
@@ -1300,7 +1303,10 @@ fn rff_open(bytes: &crate::Bytes, name: &str) -> Result<(Box<dyn rff_format::Dem
         .read_header()
         .map_err(refusal)?
         .into_iter()
-        .find(|s| s.media_type == rff_core::MediaType::Audio && s.codec_id != rff_core::CodecId::None)
+        .find(|s| {
+            s.media_type == rff_core::MediaType::Audio
+                && !matches!(s.codec_id, rff_core::CodecId::None | rff_core::CodecId::Dts | rff_core::CodecId::TrueHd)
+        })
         .ok_or(Refusal::NoTrack)?;
     Ok((demux, stream))
 }
@@ -1350,12 +1356,9 @@ pub(crate) fn decode_rff(bytes: &crate::Bytes) -> Result<Pcm, Refusal> {
     catch_unwind(AssertUnwindSafe(|| {
         let b: &[u8] = bytes;
         let name = rff_container(b).ok_or_else(|| Refusal::Unsupported("this audio format".into()))?;
-        // rff 0.6.3 reads MPEG audio and FLAC in CAF and every AIFF-C spelling symphonia took.
-        let (demux, stream) = match rff_open(bytes, name) {
-            // Matroska AAC under a legacy `A_AAC/...` codec ID, which rff-format-mkv doesn't map.
-            Err(Refusal::NoTrack) if name == "matroska" => return decode_mkv_legacy_aac(b).unwrap_or(Err(Refusal::NoTrack)),
-            r => r?,
-        };
+        // rff 0.6.3 reads MPEG audio and FLAC in CAF and every AIFF-C spelling symphonia took;
+        // rff-format-mkv 0.8 reads Matroska AAC under a legacy `A_AAC/...` codec ID.
+        let (demux, stream) = rff_open(bytes, name)?;
         decode_demuxed(b, name, demux, &stream)
     }))
     .unwrap_or_else(|_| Err(Refusal::Corrupt("the audio could not be read".into())))
@@ -1383,30 +1386,6 @@ fn decode_demuxed(b: &[u8], name: &str, mut demux: Box<dyn rff_format::Demuxer>,
     }
     dec.flush(&mut sink);
     sink.finish().map_err(Refusal::Corrupt)
-}
-
-/// Matroska AAC under a legacy `A_AAC/MPEG{2,4}/<profile>` codec ID (no CodecPrivate; craft-media
-/// builds the AudioSpecificConfig from the ID), which rff-format-mkv doesn't map: `None` unless the
-/// file's first audio track is one.
-fn decode_mkv_legacy_aac(b: &[u8]) -> Option<Result<Pcm, Refusal>> {
-    use deckcraft_matroska::{Codec, TrackKind};
-    let f = deckcraft_matroska::open(b).ok()?;
-    let ti = f.tracks.iter().position(|t| t.kind == TrackKind::Audio)?;
-    let t = f.tracks.get(ti)?;
-    let Codec::Aac { asc } = &t.codec else { return None };
-    if !t.codec_id.starts_with("A_AAC/") {
-        return None;
-    }
-    let mut dec = match rusty_aac::AacDecoder::with_config_bytes(asc) {
-        Ok(d) => PacketDecoder::Aac(Box::new(d)),
-        Err(e) => return Some(Err(Refusal::Corrupt(format!("aac: {e}")))),
-    };
-    let mut sink = Sink::new();
-    for i in 0..t.samples.len() {
-        let Ok(p) = f.read_sample(b, ti, i) else { break };
-        dec.decode(&p, &mut sink);
-    }
-    Some(sink.finish().map_err(Refusal::Corrupt))
 }
 
 /// The granule position of the last page of an Ogg file's first stream, if it carries the
