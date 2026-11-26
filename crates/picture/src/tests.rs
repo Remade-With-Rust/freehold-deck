@@ -187,7 +187,8 @@ fn jpeg_round_trips_and_a_missing_end_marker_still_opens() {
 fn a_jpeg_with_damaged_data_still_opens() {
     let rgb = image::RgbImage::from_fn(64, 48, |x, y| Rgb([((x * 37) ^ (y * 11)) as u8, (y * 29) as u8, (x * y) as u8]));
     let jpeg = encode_jpeg_rgb8(64, 48, rgb.as_raw(), 85, None).unwrap();
-    // Flip a bit in the entropy-coded data until rusty_jpeg refuses the file.
+    // Flip a bit in the entropy-coded data until rusty_jpeg reports damage that 0.4.7 refused
+    // (rusty_jpeg 0.4.9 and later recover it and say so).
     let sos = jpeg.windows(2).position(|w| w == [0xFF, 0xDA]).unwrap();
     let damaged = (sos + 20..jpeg.len() - 2)
         .map(|i| {
@@ -195,15 +196,122 @@ fn a_jpeg_with_damaged_data_still_opens() {
             d[i] ^= 0x10;
             d
         })
-        .find(|d| rusty_jpeg::decode::Decoder::new(&d[..]).decode().is_err())
+        .find(|d| refused_by_0_4_7(d))
         .unwrap();
     // zune-jpeg (through image) still shows it, as before.
     let img = load(&damaged).unwrap();
     assert_eq!((img.width(), img.height()), (64, 48));
+    assert_eq!(img, zune(&damaged));
     // A size limit is not bypassed by that fallback.
     let mut limits = Limits::default();
     limits.max_image_height = Some(47);
     assert!(decode(&damaged, &limits).is_err());
+}
+
+/// Whether rusty_jpeg, recovering as it does by default, reports damage that 0.4.7 refused (and so
+/// sent to zune-jpeg): anything but a cut-short file, a scan that ends early or stray bytes.
+fn refused_by_0_4_7(data: &[u8]) -> bool {
+    use rusty_jpeg::decode::Warning;
+    let mut dec = rusty_jpeg::decode::Decoder::new(data);
+    dec.decode().is_err() || dec.warnings().iter().any(|w| !matches!(w, Warning::Truncated | Warning::SegmentEndedEarly | Warning::ExtraneousBytes))
+}
+
+/// `data` decoded by `image`'s own JPEG decoder (zune-jpeg), with its default limits.
+fn zune(data: &[u8]) -> DynamicImage {
+    image::ImageReader::with_format(Cursor::new(data), ImageFormat::Jpeg).decode().unwrap()
+}
+
+/// `data` decoded by rusty_jpeg on its own, recovering what it can, as 8-bit RGB.
+fn rusty_rgb(data: &[u8]) -> (Vec<u8>, Vec<rusty_jpeg::decode::Warning>) {
+    let mut dec = rusty_jpeg::decode::Decoder::new(data);
+    let pixels = dec.decode().unwrap();
+    assert_eq!(dec.info().unwrap().pixel_format, rusty_jpeg::decode::PixelFormat::RGB24);
+    (pixels, dec.warnings().to_vec())
+}
+
+/// A 64×64 colour gradient as JPEG, with a restart marker after every MCU when `restart`.
+fn gradient_jpeg(restart: bool) -> Vec<u8> {
+    let mut rgb = Vec::new();
+    for y in 0..64u32 {
+        for x in 0..64u32 {
+            rgb.extend_from_slice(&[(x * 4) as u8, (y * 4) as u8, ((x + y) * 2) as u8]);
+        }
+    }
+    let mut out = Vec::new();
+    let mut enc = rusty_jpeg::encode::Encoder::new(&mut out, 90);
+    if restart {
+        enc.set_restart_interval(1);
+    }
+    enc.encode(&rgb, 64, 64, rusty_jpeg::encode::ColorType::Rgb).unwrap();
+    out
+}
+
+/// Offsets of the first SOS marker and of the first byte of its entropy-coded data.
+fn first_scan(j: &[u8]) -> (usize, usize) {
+    let sos = j.windows(2).position(|w| w == [0xFF, 0xDA]).unwrap();
+    (sos, sos + 2 + usize::from(u16::from_be_bytes([j[sos + 2], j[sos + 3]])))
+}
+
+#[test]
+fn a_jpeg_cut_short_or_with_stray_bytes_stays_with_rusty_jpeg_as_with_0_4_7() {
+    use rusty_jpeg::decode::Warning;
+    let whole = gradient_jpeg(false);
+    let picture = load(&whole).unwrap();
+    // Cut in the middle of the scan: rusty_jpeg recovers it, and that is what Deck shows.
+    let (sos, data) = first_scan(&whole);
+    let cut = &whole[..data + (whole.len() - data) / 2];
+    let (pixels, warnings) = rusty_rgb(cut);
+    assert!(warnings.contains(&Warning::Truncated), "{warnings:?}");
+    assert_eq!(load(cut).unwrap().as_bytes(), &pixels[..]);
+    // Bytes between two segments: skipped, the same picture as the whole file.
+    let stray = [&whole[..sos], &[0x5A; 16][..], &whole[sos..]].concat();
+    assert!(rusty_rgb(&stray).1.contains(&Warning::ExtraneousBytes));
+    assert_eq!(load(&stray).unwrap(), picture);
+}
+
+#[test]
+fn a_corrupt_jpeg_goes_to_zune_jpeg_though_rusty_jpeg_recovers_it() {
+    use rusty_jpeg::decode::Warning;
+    // Entropy data of all one bits: no Huffman code is all ones.
+    let whole = gradient_jpeg(false);
+    let (_, data) = first_scan(&whole);
+    let mut bad_code = whole.clone();
+    for i in (data + 8..data + 40).step_by(2) {
+        bad_code[i] = 0xFF;
+        bad_code[i + 1] = 0x00;
+    }
+    let (recovered, warnings) = rusty_rgb(&bad_code);
+    assert!(warnings.contains(&Warning::BadHuffmanCode), "{warnings:?}");
+    let shown = load(&bad_code).unwrap();
+    assert_eq!(shown, zune(&bad_code));
+    assert_ne!(shown.as_bytes(), &recovered[..], "rusty_jpeg's own recovery is not what Deck shows");
+    // The first two restart markers swapped.
+    let mut swapped = gradient_jpeg(true);
+    let (_, data) = first_scan(&swapped);
+    let rst: Vec<usize> = (data..swapped.len() - 1).filter(|&i| swapped[i] == 0xFF && (0xD0..=0xD7).contains(&swapped[i + 1])).take(2).collect();
+    assert_eq!(rst.len(), 2);
+    swapped.swap(rst[0] + 1, rst[1] + 1);
+    assert!(rusty_rgb(&swapped).1.contains(&Warning::RestartMarkerMismatch));
+    // Whatever zune-jpeg makes of it (a picture, or a refusal) is what Deck gives.
+    let by_zune = image::ImageReader::with_format(Cursor::new(&swapped[..]), ImageFormat::Jpeg).decode().ok();
+    assert_eq!(load(&swapped).ok(), by_zune);
+}
+
+#[test]
+fn a_12_bit_jpeg_goes_to_zune_jpeg_as_with_0_4_7() {
+    // The 8-bit file relabelled as extended sequential (SOF1) at 12 bits: rusty_jpeg 0.4.14 reads
+    // that header and would hand back two bytes a sample, which 0.4.7 refused (no size, and the
+    // picture to zune-jpeg).
+    let mut twelve = gradient_jpeg(false);
+    let sof = twelve.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+    twelve[sof + 1] = 0xC1;
+    twelve[sof + 4] = 12;
+    let mut dec = rusty_jpeg::decode::Decoder::new(&twelve[..]);
+    dec.read_info().expect("rusty_jpeg 0.4.14 reads a 12-bit header");
+    assert_eq!(dec.frame_header().map(|f| f.precision), Some(12));
+    assert_eq!(dimensions(&twelve), None);
+    let by_zune = image::ImageReader::with_format(Cursor::new(&twelve[..]), ImageFormat::Jpeg).decode().ok();
+    assert_eq!(load(&twelve).ok(), by_zune);
 }
 
 #[test]

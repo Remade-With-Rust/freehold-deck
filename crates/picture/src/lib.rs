@@ -9,7 +9,9 @@
 //! RGB, a GIF is its first frame on the full canvas) and honours the same `image::Limits`, so
 //! everything downstream is unchanged. JPEG pixels differ from `image`'s (zune-jpeg) by a few
 //! levels: the two decoders round the IDCT and the chroma upsampling differently. A JPEG whose
-//! entropy-coded data is damaged, which rusty_jpeg refuses, still goes to `image` (zune-jpeg).
+//! entropy-coded data is damaged, which rusty_jpeg 0.4.7 refused, still goes to `image`
+//! (zune-jpeg): rusty_jpeg 0.4.9 and later recover such a file themselves and say what they
+//! repaired, and [`jpeg_damage_kept`] sends it on as before.
 //!
 //! Layer 0: depends on no other DeckCraft crate. Builds for `wasm32-unknown-unknown`.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -32,7 +34,7 @@ pub fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
         ImageFormat::Jpeg => {
             let mut dec = rusty_jpeg::decode::Decoder::new(data);
             dec.read_info().ok()?;
-            dec.info().map(|i| (u32::from(i.width), u32::from(i.height)))
+            jpeg_takes(&dec).ok().map(|i| (u32::from(i.width), u32::from(i.height)))
         }
         _ => image::ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?.into_dimensions().ok(),
     }
@@ -174,34 +176,65 @@ fn decode_webp(data: &[u8], limits: &Limits) -> Result<DynamicImage, String> {
     Ok(image)
 }
 
+/// The header of a JPEG decoded here, once `read_info` has succeeded: the layouts rusty_jpeg 0.4.7
+/// decoded, plus arithmetic coding at 8 bits (zune-jpeg refuses it, so such a file couldn't open
+/// before). Samples wider than 8 bits stay where 0.4.7 left them: lossless grey is read here
+/// (Luma16, as before), and 12-bit DCT, wide lossless colour and two-component lossless go to
+/// `image` (zune-jpeg), as 0.4.7's refusal sent them. rusty_jpeg 0.4.14 decodes those, but with two
+/// bytes a sample, which the 8-bit buffers below would misread.
+fn jpeg_takes(dec: &rusty_jpeg::decode::Decoder<&[u8]>) -> Result<rusty_jpeg::decode::ImageInfo, rusty_jpeg::decode::Error> {
+    use rusty_jpeg::decode::{CodingProcess, Error, UnsupportedFeature};
+    let frame = dec.frame_header().ok_or_else(|| Error::Format("JPEG header without a frame".into()))?;
+    if frame.precision > 8 && (frame.coding_process != CodingProcess::Lossless || frame.components != 1) {
+        return Err(Error::Unsupported(UnsupportedFeature::SamplePrecision(frame.precision)));
+    }
+    dec.info().ok_or(Error::Unsupported(UnsupportedFeature::ComponentCount(frame.components)))
+}
+
+/// rusty_jpeg 0.4.9 and later recover every damaged stream, as libjpeg-turbo does, and list what
+/// they repaired. A picture keeps the decoder it had with 0.4.7: a file cut short (0.4.7 read it
+/// with the end-of-image retry in [`decode_jpeg`]), a scan that ends early and stray bytes between
+/// segments (0.4.7 read past both without a word) stay with rusty_jpeg. Anything else, a bad
+/// Huffman or arithmetic code, restart markers out of step or a component with no scan at all, is
+/// what 0.4.7 refused, so the picture goes to `image` (zune-jpeg), as it did then.
+fn jpeg_damage_kept(dec: &rusty_jpeg::decode::Decoder<&[u8]>) -> Result<(), rusty_jpeg::decode::Error> {
+    use rusty_jpeg::decode::{Error, Warning};
+    match dec.warnings().iter().find(|w| !matches!(w, Warning::Truncated | Warning::SegmentEndedEarly | Warning::ExtraneousBytes)) {
+        Some(w) => Err(Error::Format(format!("damaged JPEG: {w}"))),
+        None => Ok(()),
+    }
+}
+
 /// A JPEG as `image` 0.25 returned it: grey stays grey, colour (YCbCr, RGB, CMYK, YCCK) is RGB.
 /// Like `image`, a file cut short (often only its end-of-image marker is missing) still opens.
-/// rusty_jpeg stops at damaged entropy-coded data, where zune-jpeg (`image`) hides the damage and
-/// still shows the picture: such a file goes to `image`, as it did before.
+/// Where rusty_jpeg 0.4.7 stopped at damaged entropy-coded data, zune-jpeg (`image`) hides the
+/// damage and still shows the picture: such a file goes to `image`, as it did before (see
+/// [`jpeg_damage_kept`]).
 fn decode_jpeg(data: &[u8], limits: &Limits) -> Result<DynamicImage, String> {
     use rusty_jpeg::decode::{Decoder, Error, ImageInfo, PixelFormat};
     // Set when the picture is refused for its size, which `image` must not then decode.
     let refused = std::cell::Cell::new(false);
     let run = |bytes: &[u8]| -> Result<(Vec<u8>, ImageInfo), Error> {
+        // Not strict: damage is decoded, then judged by `jpeg_damage_kept`.
         let mut dec = Decoder::new(bytes);
         dec.read_info()?;
-        if let Some(info) = dec.info() {
-            let bytes_per_pixel = match info.pixel_format {
-                PixelFormat::L8 => 1,
-                PixelFormat::L16 => 2,
-                PixelFormat::RGB24 => 3,
-                PixelFormat::CMYK32 => 4,
-            };
-            let bytes = u64::from(info.width) * u64::from(info.height) * bytes_per_pixel;
-            check_limits(limits, u32::from(info.width), u32::from(info.height), bytes).map_err(|e| {
-                refused.set(true);
-                Error::Format(e)
-            })?;
-        }
+        let info = jpeg_takes(&dec)?;
+        let bytes_per_pixel = match info.pixel_format {
+            PixelFormat::L8 => 1,
+            PixelFormat::L16 => 2,
+            PixelFormat::RGB24 => 3,
+            PixelFormat::CMYK32 => 4,
+        };
+        let bytes = u64::from(info.width) * u64::from(info.height) * bytes_per_pixel;
+        check_limits(limits, u32::from(info.width), u32::from(info.height), bytes).map_err(|e| {
+            refused.set(true);
+            Error::Format(e)
+        })?;
         if let Some(max) = limits.max_alloc {
             dec.set_max_decoding_buffer_size(usize::try_from(max).unwrap_or(usize::MAX));
         }
         let pixels = dec.decode()?;
+        jpeg_damage_kept(&dec)?;
         let info = dec.info().ok_or_else(|| Error::Format("JPEG without a frame".into()))?;
         Ok((pixels, info))
     };
