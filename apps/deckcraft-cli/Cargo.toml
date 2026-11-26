@@ -3,18 +3,18 @@ name = "deckcraft-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "DeckCraft on the command line: render, convert, run commands, inspect, and serve MCP"
+description = "Freehold Deck on the command line: render, convert, run commands, inspect, and serve MCP"
 publish = false
 
 [lints]
 workspace = true
 
 [[bin]]
-name = "deckcraft-cli"
+name = "freehold-deck-cli"
 path = "src/main.rs"
 
 [dependencies]
-rusty_alloc-api = { workspace = true }
+rusty_alloc-api = { workspace = true, features = ["secure"] }
 deckcraft-engine = { workspace = true }
 deckcraft-mcp = { workspace = true }
 serde_json = { workspace = true }

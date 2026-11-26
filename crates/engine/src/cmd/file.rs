@@ -33,11 +33,11 @@ pub fn specs() -> Vec<CommandSpec> {
             adopt
         ),
         cmd!(noundo "file.openBytes", "Open Data", [], None, "{name, data: base64}", always, open_bytes),
-        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, format?: deckcraft|pptx}", has_doc, save),
+        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, format?: free-deck|pptx}", has_doc, save),
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, format?}", has_doc, save_as),
         cmd!(noundo "file.saveTemplate", "Save as Template…", ["File"], None, "{path}", has_doc, save_as),
-        cmd!(query "file.saveBytes", "Save to Data", [], None, "{format?: deckcraft|pptx} → {data: base64}", has_doc, save_bytes_cmd),
-        cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|deckcraft|outline|rtf|pdf|gif (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif), secondsPerSlide?: 0.1-600 (gif; 5), loop?: bool (gif; true: forever)} → {path, bytes} or {files} (png, jpeg); gif adds frames, width, height, secondsPerSlide", has_doc, export),
+        cmd!(query "file.saveBytes", "Save to Data", [], None, "{format?: free-deck|pptx} → {data: base64}", has_doc, save_bytes_cmd),
+        cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|free-deck|outline|rtf|pdf|gif (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif), secondsPerSlide?: 0.1-600 (gif; 5), loop?: bool (gif; true: forever)} → {path, bytes} or {files} (png, jpeg); gif adds frames, width, height, secondsPerSlide", has_doc, export),
         cmd!(
             query "file.info",
             "Info",
@@ -164,7 +164,7 @@ fn open_other(name: &str, bytes: &[u8]) -> Result<(Presentation, Vec<String>)> {
         return Ok((p, lost_slides));
     }
     if deckcraft_pptx::is_encrypted(bytes) {
-        return Err(EngineError::Other(format!("{name} is password-protected. DeckCraft can't open password-protected presentations yet.")));
+        return Err(EngineError::Other(format!("{name} is password-protected. Freehold Deck can't open password-protected presentations yet.")));
     }
     let lower = name.to_ascii_lowercase();
     let rtf = deckcraft_format::rtf::sniff_rtf(bytes);
@@ -182,7 +182,7 @@ fn open_other(name: &str, bytes: &[u8]) -> Result<(Presentation, Vec<String>)> {
         }
         return Ok((p, vec![]));
     }
-    Err(EngineError::Other(format!("{name}: not a presentation DeckCraft can read")))
+    Err(EngineError::Other(format!("{name}: not a presentation Freehold Deck can read")))
 }
 
 /// Fill in each audio and video clip's length and picture size from its bytes: a `.pptx` doesn't
@@ -271,7 +271,7 @@ pub fn loaded_file(path: &str, bytes: &[u8]) -> Result<LoadedFile> {
 fn adopt_loaded(s: &mut Session, f: LoadedFile) -> Result<Value> {
     let LoadedFile { path, doc, native, damaged } = f;
     let keep_path = native && damaged.is_empty();
-    let i = add_opened(s, &path, keep_path.then(|| path.clone()), doc);
+    let i = add_opened(s, &path, keep_path.then(|| deckcraft_format::save_path_for(&path)), doc);
     report_damage(s, &damaged)?;
     let st = s.doc()?;
     Ok(json!({
@@ -437,7 +437,7 @@ pub fn pdf_bytes(doc: &Presentation, p: &Value) -> Result<Vec<u8>> {
 }
 
 /// The output extensions [`format_for_path`] maps to a writer of that format.
-pub const WRITABLE_EXTENSIONS: &[&str] = &["deckcraft", "pptx", "potx", "ppsx", "pdf", "png", "jpg", "jpeg", "gif", "txt", "md", "rtf"];
+pub const WRITABLE_EXTENSIONS: &[&str] = &["free-deck", "deckcraft", "pptx", "potx", "ppsx", "pdf", "png", "jpg", "jpeg", "gif", "txt", "md", "rtf"];
 
 /// The format a file named `path` is written in, or `None` when its extension names no format
 /// DeckCraft writes (`.odp`, `.svg`, no extension …): [`format_for_path`] would save
@@ -473,7 +473,7 @@ pub fn format_for_path(path: &str) -> &'static str {
     } else if l.ends_with(".rtf") {
         "rtf"
     } else {
-        "deckcraft"
+        "free-deck"
     }
 }
 
@@ -520,7 +520,7 @@ fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn save_bytes_cmd(s: &mut Session, p: &Value) -> Result<Value> {
-    let format = str_param(p, "format").unwrap_or("deckcraft");
+    let format = str_param(p, "format").unwrap_or("free-deck");
     let bytes = save_bytes(&s.doc()?.doc, format)?;
     Ok(json!({"data": base64_encode(&bytes), "bytes": bytes.len()}))
 }
@@ -655,7 +655,7 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
                 "secondsPerSlide": f64::from(out.delay_cs) / 100.0,
             }))
         }
-        "pptx" | "potx" | "ppsx" | "deckcraft" | "outline" | "txt" | "rtf" => {
+        "pptx" | "potx" | "ppsx" | "free-deck" | "deckcraft" | "outline" | "txt" | "rtf" => {
             let bytes = save_bytes(&st.doc, &format)?;
             write_file(&path, &bytes)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
@@ -814,13 +814,13 @@ mod tests {
     #[test]
     fn write_file_does_not_touch_a_predictable_saving_sibling() {
         let dir = scratch("sibling");
-        let dest = dir.join("deck.deckcraft");
+        let dest = dir.join("deck.free-deck");
         let dest_str = dest.to_str().unwrap();
         std::fs::write(&dest, b"old").unwrap();
-        std::fs::write(dir.join("deck.deckcraft.saving"), b"precious").unwrap();
+        std::fs::write(dir.join("deck.free-deck.saving"), b"precious").unwrap();
         write_file(dest_str, b"new").unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"new");
-        assert_eq!(std::fs::read(dir.join("deck.deckcraft.saving")).unwrap(), b"precious");
+        assert_eq!(std::fs::read(dir.join("deck.free-deck.saving")).unwrap(), b"precious");
         let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names.len(), 2, "no temporary file may be left behind: {names:?}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -835,5 +835,21 @@ mod tests {
         assert!(dest.is_dir());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Freehold: whether `bytes` are a password-protected PowerPoint package (Office encryption around
+/// the zip), which Deck can't open yet. The web bridge reports it as `open-failed {code: "password"}`.
+pub fn is_password_protected(bytes: &[u8]) -> bool {
+    !deckcraft_pptx::sniff(bytes) && deckcraft_pptx::is_encrypted(bytes)
+}
+
+#[cfg(test)]
+mod freehold_password_tests {
+    #[test]
+    fn a_plain_presentation_is_not_password_protected() {
+        let doc = deckcraft_model::defaults::new_presentation(None);
+        assert!(!super::is_password_protected(&super::save_bytes(&doc, "pptx").unwrap_or_default()));
+        assert!(!super::is_password_protected(b"not a presentation"));
     }
 }

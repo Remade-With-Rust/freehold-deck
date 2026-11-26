@@ -46,12 +46,12 @@ fn field(text: &str, kind: &str) -> TextBody {
 
 const SMARTART: &str = r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr name="Diagram"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="3657600" cy="1828800"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:relIds xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram"/><dgm:pt xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:t>Quarter</dgm:t></dgm:pt></a:graphicData></a:graphic></p:graphicFrame>"#;
 
-const OLE: &str = r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr name="Embedded"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="3810000" y="0"/><a:ext cx="1828800" cy="914400"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole"><p:oleObj name="Note" progId="DeckCraft.Note.1"><p:embed/></p:oleObj></a:graphicData></a:graphic></p:graphicFrame>"#;
+const OLE: &str = r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr name="Embedded"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="3810000" y="0"/><a:ext cx="1828800" cy="914400"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole"><p:oleObj name="Note" progId="Freehold Deck.Note.1"><p:embed/></p:oleObj></a:graphicData></a:graphic></p:graphicFrame>"#;
 
 fn corpus() -> (Presentation, Vec<u8>, Vec<u8>, Vec<u8>) {
     let mut p = defaults::new_presentation(None);
-    let audio_bytes = b"audio-bytes-deckcraft".to_vec();
-    let video_bytes = b"video-bytes-deckcraft".to_vec();
+    let audio_bytes = b"audio-bytes-freehold".to_vec();
+    let video_bytes = b"video-bytes-freehold".to_vec();
     let block = glb(1);
     let globe = glb(2);
     let poster = png([20, 80, 160]);
@@ -65,7 +65,7 @@ fn corpus() -> (Presentation, Vec<u8>, Vec<u8>, Vec<u8>) {
     let mut diagram = shape(&mut p, "Diagram", 40.0, 80.0, 288.0, 144.0);
     diagram.kind = ShapeKind::Opaque { xml: SMARTART.into(), preview: None, label: "SmartArt".into(), parts: vec![] };
     let mut embedded = shape(&mut p, "Embedded", 340.0, 80.0, 144.0, 72.0);
-    embedded.kind = ShapeKind::Opaque { xml: OLE.into(), preview: None, label: "DeckCraft.Note.1".into(), parts: vec![] };
+    embedded.kind = ShapeKind::Opaque { xml: OLE.into(), preview: None, label: "Freehold Deck.Note.1".into(), parts: vec![] };
     let mut block_shape = shape(&mut p, "Block", 40.0, 240.0, 120.0, 90.0);
     block_shape.kind = ShapeKind::Model3d { media: block_id, poster: None };
     let mut globe_shape = shape(&mut p, "Globe", 180.0, 240.0, 160.0, 120.0);
@@ -215,8 +215,8 @@ fn opaque_parts_survive(q: &Presentation) {
 
     let embedded = by_name(q, "Embedded");
     let ShapeKind::Opaque { xml, label, .. } = &embedded.kind else { panic!("{:?}", embedded.kind) };
-    assert_eq!(label, "DeckCraft.Note.1");
-    assert!(xml.contains("DeckCraft.Note.1"), "{xml}");
+    assert_eq!(label, "Freehold Deck.Note.1");
+    assert!(xml.contains("Freehold Deck.Note.1"), "{xml}");
     assert!(!xml.contains("r:id"), "an embedding part is issue #203");
 }
 
@@ -246,7 +246,7 @@ fn media_clips_survive(q: &Presentation) {
     assert_eq!(m.fade_in_ms, 80);
     assert_eq!(m.fade_out_ms, 120);
     assert_eq!(m.bookmarks, vec![("Intro".into(), 400), ("Outro".into(), 2200)]);
-    assert_eq!(q.media(m.media).expect("audio").data.as_ref(), b"audio-bytes-deckcraft".as_slice());
+    assert_eq!(q.media(m.media).expect("audio").data.as_ref(), b"audio-bytes-freehold".as_slice());
 
     let film = by_name(q, "Film");
     let ShapeKind::Media(m) = &film.kind else { panic!("{:?}", film.kind) };
@@ -254,7 +254,7 @@ fn media_clips_survive(q: &Presentation) {
     assert_eq!(m.trim_start_ms, 250);
     assert_eq!(m.trim_end_ms, 9000);
     assert_eq!(m.bookmarks, vec![("Mark".into(), 1500)]);
-    assert_eq!(q.media(m.media).expect("video").data.as_ref(), b"video-bytes-deckcraft".as_slice());
+    assert_eq!(q.media(m.media).expect("video").data.as_ref(), b"video-bytes-freehold".as_slice());
 }
 
 fn fields_and_sections_survive(q: &Presentation) {

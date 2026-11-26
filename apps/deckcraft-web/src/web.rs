@@ -4,7 +4,7 @@ use deckcraft_engine::Session;
 use deckcraft_ui_egui::{Inbox, InboxEvent, InboxFile, Services, SlideApp};
 use wasm_bindgen::JsCast as _;
 
-const PRESENTATION_EXTS: &[&str] = &["deckcraft", "pptx", "potx", "ppsx", "txt", "md"];
+const PRESENTATION_EXTS: &[&str] = &["free-deck", "deckcraft", "pptx", "potx", "ppsx", "txt", "md"];
 const PICTURE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"];
 const AUDIO_EXTS: &[&str] = &["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aif", "aiff"];
 const VIDEO_EXTS: &[&str] = &["mp4", "m4v", "mov", "webm"];
@@ -54,10 +54,12 @@ pub fn start() {
                         return Ok(Box::new(presenter) as Box<dyn eframe::App>);
                     }
                     let inbox: Inbox = Inbox::default();
-                    let mut services = services(inbox.clone(), cc.egui_ctx.clone());
+                    let mut services = services(inbox.clone(), cc.egui_ctx.clone(), app_bridge.is_none());
                     if let Some(bridge) = &app_bridge {
                         bridge.connect(&mut services, cc.egui_ctx.clone());
                     }
+                    // `?fonts=/fonts/`: the font pack on this page's own origin (Freehold).
+                    crate::pack_fonts::start(&cc.egui_ctx, query_param("fonts"));
                     let mut app = SlideApp::new(Session::new(), services);
                     // In host mode the parent sends the presentation to edit; no sample meanwhile.
                     if app_bridge.is_some() {
@@ -73,6 +75,12 @@ pub fn start() {
                     }
                     if query_has("show") {
                         app.start_show(0, false);
+                    }
+                    // `?chrome=notitlebar`: a host that draws its own title bar for the tool leaves
+                    // Deck's out (Freehold, as Grid). Quick access, Present and Search stay on the
+                    // keyboard and the ribbon. Any other value keeps everything.
+                    if query_param("chrome").as_deref() == Some("notitlebar") {
+                        app.chrome_title_bar = false;
                     }
                     if app_bridge.is_some()
                         && let Some(author) = query_param("author")
@@ -93,7 +101,7 @@ pub fn start() {
         if let Some(el) = document.get_element_by_id(LOADING_ID) {
             match result {
                 Ok(()) => el.remove(),
-                Err(e) => el.set_inner_html(&format!("<p>DeckCraft failed to start: {e:?}</p><p>A browser with WebGPU or WebGL2 is required.</p>")),
+                Err(e) => el.set_inner_html(&format!("<p>Freehold Deck failed to start: {e:?}</p><p>A browser with WebGPU or WebGL2 is required.</p>")),
             }
         }
     });
@@ -131,6 +139,7 @@ impl eframe::App for WebShell {
         }
         self.app.logic(ctx);
         if let Some(bridge) = &self.bridge {
+            bridge.tick(&mut self.app, ctx);
             bridge.report_dirty(&self.app);
         }
         if self.app.show.is_none()
@@ -169,18 +178,27 @@ impl eframe::App for WebShell {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.app.ui(ui);
+        let missing = crate::pack_fonts::poll(&mut self.app, ui.ctx());
+        if let (false, Some(bridge)) = (missing.is_empty(), &self.bridge) {
+            bridge.post_fonts_missing(&missing);
+        }
     }
 }
 
 /// Web services: no file paths, so `pick_open`/`pick_save`/`read` stay `None` and the UI falls
-/// back to `open_async` (browser picker → inbox) and `download`.
-fn services(inbox: Inbox, ctx: egui::Context) -> Services {
+/// back to `open_async` (browser picker → inbox) and `download`. `presenter`: the page may open
+/// Presenter View's popup (not when a host frames Deck: see `host`).
+fn services(inbox: Inbox, ctx: egui::Context, presenter: bool) -> Services {
     let open_inbox = inbox.clone();
-    let presenter = match crate::presenter::BrowserHost::new(ctx.clone()) {
-        Ok(host) => Some(Box::new(host) as Box<dyn deckcraft_ui_egui::presenter::Host>),
-        Err(error) => {
-            log::error!("Presenter window: {error}");
-            None
+    let presenter = if !presenter {
+        None
+    } else {
+        match crate::presenter::BrowserHost::new(ctx.clone()) {
+            Ok(host) => Some(Box::new(host) as Box<dyn deckcraft_ui_egui::presenter::Host>),
+            Err(error) => {
+                log::error!("Presenter window: {error}");
+                None
+            }
         }
     };
     Services {
@@ -223,7 +241,7 @@ fn push_inbox(inbox: &Inbox, event: InboxEvent) {
 /// Trigger a browser download of `bytes` named after the last component of `path`.
 fn download(path: &str, bytes: &[u8]) -> Result<(), String> {
     let js = |e: wasm_bindgen::JsValue| format!("{e:?}");
-    let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "deckcraft".into());
+    let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "free-deck".into());
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;
     let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes));
@@ -255,7 +273,7 @@ fn mime_for(name: &str) -> &'static str {
         Some("gif") => "image/gif",
         Some("txt") => "text/plain",
         Some("pptx") => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        Some("deckcraft") => "application/zip",
+        Some("free-deck") => "application/zip",
         _ => "application/octet-stream",
     }
 }

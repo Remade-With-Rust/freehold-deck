@@ -25,7 +25,7 @@ macro_rules! outln {
             if e.kind() == std::io::ErrorKind::BrokenPipe {
                 STDOUT_CLOSED.store(true, Ordering::Relaxed);
             } else {
-                eprintln!("deckcraft-cli: can't write to stdout: {e}");
+                eprintln!("freehold-deck-cli: can't write to stdout: {e}");
                 std::process::exit(1);
             }
         }
@@ -67,7 +67,7 @@ fn main() -> ExitCode {
             },
         },
         Some("--version" | "-V" | "version") => {
-            outln!("deckcraft-cli {}", env!("CARGO_PKG_VERSION"));
+            outln!("freehold-deck-cli {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
         Some("info") => report(info(rest)),
@@ -93,8 +93,8 @@ fn main() -> ExitCode {
         Some("app") => report(app(rest)),
         Some("mcp") => report(mcp(rest)),
         Some("links") => {
-            use deckcraft_engine::links::{APP_PAGE, DISCORD, GITHUB, WEBSITE};
-            outln!("Discord   {DISCORD}\nWebsite   {WEBSITE}\nApp page  {APP_PAGE}\nGitHub    {GITHUB}");
+            use deckcraft_engine::links::{APP_PAGE, GITHUB};
+            outln!("Help      {APP_PAGE}\nProblems  {GITHUB}");
             ExitCode::SUCCESS
         }
         Some(other) => unknown(other),
@@ -112,13 +112,12 @@ fn help_page(name: &str) -> String {
 }
 
 fn unknown(sub: &str) -> ExitCode {
-    eprintln!("deckcraft-cli: unknown subcommand `{sub}`\n");
+    eprintln!("freehold-deck-cli: unknown subcommand `{sub}`\n");
     usage()
 }
 
 fn usage() -> ExitCode {
     eprintln!("{}", help::overview());
-    eprintln!("\nCommunity: {}  ·  {}", deckcraft_engine::links::DISCORD, deckcraft_engine::links::APP_PAGE);
     ExitCode::FAILURE
 }
 
@@ -126,7 +125,7 @@ fn report(r: Result<(), String>) -> ExitCode {
     match r {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("deckcraft-cli: {e}");
+            eprintln!("freehold-deck-cli: {e}");
             ExitCode::FAILURE
         }
     }
@@ -151,10 +150,10 @@ fn warn_if_damaged(path: &str, opened: &serde_json::Value) {
     let count = |key: &str| opened.get(key).and_then(|v| v.as_array()).map_or(0, |a| a.len());
     let (slides, media) = (count("lostSlides"), count("damagedMedia"));
     if slides > 0 {
-        eprintln!("deckcraft-cli: warning: {path}: {slides} slide{} couldn't be read and left out", if slides == 1 { "" } else { "s" });
+        eprintln!("freehold-deck-cli: warning: {path}: {slides} slide{} couldn't be read and left out", if slides == 1 { "" } else { "s" });
     }
     if media > 0 {
-        eprintln!("deckcraft-cli: warning: {path}: {media} picture or media file{} couldn't be read", if media == 1 { "" } else { "s" });
+        eprintln!("freehold-deck-cli: warning: {path}: {media} picture or media file{} couldn't be read", if media == 1 { "" } else { "s" });
     }
 }
 
@@ -211,7 +210,7 @@ fn bench(args: &[String]) -> Result<(), String> {
         None => {
             open(&mut s, None, true)?;
             let doc = &s.doc().map_err(|e| e.to_string())?.doc;
-            ("sample.deckcraft".to_string(), save_bytes(doc, "deckcraft").map_err(|e| e.to_string())?)
+            ("sample.free-deck".to_string(), save_bytes(doc, "free-deck").map_err(|e| e.to_string())?)
         }
     };
     let e = |x: deckcraft_engine::EngineError| x.to_string();
@@ -229,7 +228,7 @@ fn bench(args: &[String]) -> Result<(), String> {
     let pptx = save_bytes(&doc, "pptx").map_err(e)?;
     let mut steps = vec![
         ("open", open),
-        ("save .deckcraft", time_ms(runs, || save_bytes(&doc, "deckcraft").map(|_| ()).map_err(e))?),
+        ("save .free-deck", time_ms(runs, || save_bytes(&doc, "free-deck").map(|_| ()).map_err(e))?),
         ("save .pptx", time_ms(runs, || save_bytes(&doc, "pptx").map(|_| ()).map_err(e))?),
         ("open .pptx", time_ms(runs, || open_presentation("bench.pptx", &pptx).map(|_| ()).map_err(e))?),
         ("export .pdf", time_ms(runs, || save_bytes(&doc, "pdf").map(|_| ()).map_err(e))?),
@@ -631,7 +630,7 @@ fn describe(id: Option<&str>) -> Result<(), String> {
     }
     let bare = params.is_empty() || params.iter().any(|p| params.iter().filter(|q| q.object == p.object).all(|q| q.optional));
     let call = if bare { c.id.to_string() } else { format!("'{}={{…}}'", c.id) };
-    outln!("\nRun it with: deckcraft-cli run --cmd {call}");
+    outln!("\nRun it with: freehold-deck-cli run --cmd {call}");
     Ok(())
 }
 
@@ -676,7 +675,7 @@ fn app(args: &[String]) -> Result<(), String> {
         }
     }
     let mut r = Remote::connect(&control_addr(&port))
-        .map_err(|e| format!("no DeckCraft app on port {port} ({e}); start it with `deckcraft --control {port}`"))?;
+        .map_err(|e| format!("no Freehold Deck app on port {port} ({e}); start it with `freehold-deck --control {port}`"))?;
     let parse = |s: Option<&String>| -> Result<Value, String> {
         s.map(|j| serde_json::from_str(j).map_err(|e| format!("bad JSON: {e}"))).transpose().map(|v| v.unwrap_or(json!({})))
     };
@@ -731,7 +730,7 @@ so drop --connect (or use --connect without the roots)"
                 file_access::confine_process(roots.clone());
                 let show = |roots: Vec<String>| if roots.is_empty() { "none".to_string() } else { roots.join(", ") };
                 eprintln!(
-                    "deckcraft-cli: files confined: read roots {}, write roots {}",
+                    "freehold-deck-cli: files confined: read roots {}, write roots {}",
                     show(roots.read_roots().map(|r| r.display().to_string()).collect()),
                     show(roots.write_roots().map(|r| r.display().to_string()).collect())
                 );
@@ -790,7 +789,7 @@ mod tests {
 
     #[test]
     fn render_refuses_an_unknown_option_instead_of_writing_it_as_a_file() {
-        let out = std::env::temp_dir().join("deckcraft-cli-unknown-option.png");
+        let out = std::env::temp_dir().join("freehold-deck-cli-unknown-option.png");
         let _ = std::fs::remove_file(&out);
         for flag in ["--bogus", "-x"] {
             let args: Vec<String> = ["--sample", flag, &out.to_string_lossy()].iter().map(|a| a.to_string()).collect();
@@ -803,7 +802,7 @@ mod tests {
     /// `render --transparent` leaves the slide background out (#784): the corner is transparent.
     #[test]
     fn render_transparent_leaves_the_background_out() {
-        let dir = std::env::temp_dir().join(format!("deckcraft-cli-transparent-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freehold-deck-cli-transparent-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let alpha = |path: &std::path::Path| deckcraft_engine::render::decode_image(&std::fs::read(path).unwrap()).unwrap().get_pixel(1, 1).0[3];
         let opaque = dir.join("opaque.png");
@@ -818,10 +817,10 @@ mod tests {
     /// `run --export OUT.gif --export-params JSON` and `convert IN OUT.gif` write animated GIFs.
     #[test]
     fn exports_an_animated_gif() {
-        let dir = std::env::temp_dir().join(format!("deckcraft-cli-gif-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freehold-deck-cli-gif-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let gif = dir.join("sample.gif").to_string_lossy().to_string();
-        let deck = dir.join("sample.deckcraft").to_string_lossy().to_string();
+        let deck = dir.join("sample.free-deck").to_string_lossy().to_string();
         let params = r#"{"width": "small", "secondsPerSlide": 2, "loop": false, "slides": [0, 1]}"#;
         run(&args(&["--sample", "--save", &deck, "--export", &gif, "--export-params", params])).unwrap();
         let bytes = std::fs::read(&gif).unwrap();

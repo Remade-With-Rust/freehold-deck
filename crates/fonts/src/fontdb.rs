@@ -1336,6 +1336,11 @@ impl FontDb {
     /// First face (fallback family first, then load order) that covers `c`; on native, system
     /// fonts are cataloged and loaded lazily the first time no loaded face covers a character.
     pub fn fallback_for(&self, c: char, exclude: u32) -> Option<Arc<FontFace>> {
+        // Freehold: on the web, a character no loaded face has asks the font pack for its script.
+        #[cfg(target_arch = "wasm32")]
+        if self.loaded_fallback(c, exclude).is_none() {
+            crate::note_missing(c);
+        }
         if let Some(f) = self.loaded_fallback(c, exclude) {
             return Some(f);
         }
@@ -1350,6 +1355,11 @@ impl FontDb {
     /// colour or very large faces). Rejected faces do not stop the search for another face.
     /// A policy-specific miss is not stored as a general document-font miss.
     pub fn fallback_for_filtered(&self, c: char, exclude: u32, accept: impl Fn(&FontFace) -> bool) -> Option<Arc<FontFace>> {
+        // Freehold: on the web, a character no loaded face has asks the font pack for its script.
+        #[cfg(target_arch = "wasm32")]
+        if self.loaded_fallback_filtered(c, exclude, &|_| true).is_none() {
+            crate::note_missing(c);
+        }
         if let Some(f) = self.loaded_fallback_filtered(c, exclude, &accept) {
             return Some(f);
         }

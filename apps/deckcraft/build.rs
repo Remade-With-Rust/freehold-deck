@@ -14,17 +14,17 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon("../../assets/app-icon/deckcraft.ico")
-        .set("ProductName", "DeckCraft")
-        .set("FileDescription", "DeckCraft presentations")
-        .set("CompanyName", "Learning Machines LLC")
-        .set("LegalCopyright", "Copyright (c) the DeckCraft authors. MIT OR Apache-2.0.")
-        .set("OriginalFilename", "deckcraft.exe")
-        .set("InternalName", "deckcraft");
+        .set("ProductName", "Freehold Deck")
+        .set("FileDescription", "Freehold Deck presentations")
+        .set("CompanyName", "Freehold")
+        .set("LegalCopyright", "Copyright (c) 2026 ArtCraft Team and the DeckCraft contributors, and the Freehold Deck contributors. MIT OR Apache-2.0.")
+        .set("OriginalFilename", "freehold-deck.exe")
+        .set("InternalName", "freehold-deck");
     if let Err(e) = res.compile() {
         if std::env::var_os("DECKCRAFT_REQUIRE_WINRES").is_some() {
             eprintln!("embedding Windows resources failed: {e}");
             std::process::exit(1);
         }
-        println!("cargo:warning=deckcraft.exe built without icon/version resources: {e}");
+        println!("cargo:warning=freehold-deck.exe built without icon/version resources: {e}");
     }
 }

@@ -43,11 +43,11 @@ mod tests {
         }
         let previous = arboard::Clipboard::new().ok().and_then(|mut cb| cb.get_text().ok());
         let _restore = Restore(previous);
-        assert!(super::set_html("<b>DeckCraft</b>", "DeckCraft"), "set html");
+        assert!(super::set_html("<b>Freehold Deck</b>", "Freehold Deck"), "set html");
         let html = super::html().unwrap_or_default();
         assert!(html.contains("<b>") || html.contains("<B>"), "{html}");
         let text = arboard::Clipboard::new().ok().and_then(|mut cb| cb.get_text().ok()).unwrap_or_default();
-        assert_eq!(text, "DeckCraft");
+        assert_eq!(text, "Freehold Deck");
         let mut cb = arboard::Clipboard::new().expect("pasteboard");
         let img = arboard::ImageData { width: 1, height: 1, bytes: Cow::Owned(vec![255, 0, 0, 255]) };
         cb.set_image(img).expect("set image");
